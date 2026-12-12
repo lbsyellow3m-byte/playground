@@ -1,0 +1,381 @@
+rules_version = '2';
+
+service cloud.firestore {
+  match /databases/{database}/documents {
+    // Global default-deny safety net
+    match /{document=**} {
+      allow read, write: if false;
+    }
+
+    // =====================================================
+    // GLOBAL HARDENED PRIMITIVES & SERVICE POLICY GUARDS
+    // =====================================================
+    function isValidId(id) {
+      return id is string && id.size() >= 1 && id.size() <= 128 && id.matches('^[a-zA-Z0-9_\\-]+$');
+    }
+
+    function incoming() {
+      return request.resource.data;
+    }
+
+    function existing() {
+      return resource.data;
+    }
+
+    function isSignedIn() {
+      return request.auth != null;
+    }
+
+    function isVerifiedUser() {
+      return isSignedIn() && (
+        request.auth.token.email_verified == true
+        || (request.auth.token.phone_number is string && request.auth.token.phone_number.size() >= 8)
+      );
+    }
+
+    function isAdmin() {
+      return isSignedIn()
+        && request.auth.token.email_verified == true
+        && request.auth.token.email == 'Kwldms0307@gmail.com';
+    }
+
+    function isOwner(userId) {
+      return isSignedIn() && request.auth.uid == userId;
+    }
+
+    function isVerifiedOwner(userId) {
+      return isVerifiedUser() && request.auth.uid == userId;
+    }
+
+    function isValidString(val, minLen, maxLen) {
+      return val is string && val.size() >= minLen && val.size() <= maxLen;
+    }
+
+    function isValidGameUid(val) {
+      return isValidString(val, 2, 16) && val.matches('^#[a-zA-Z0-9]{4,12}$');
+    }
+
+    function isValidStringList(arr, maxLen) {
+      return arr is list
+        && arr.size() <= maxLen
+        && (arr.size() == 0 || (arr[0] is string && arr[0].size() <= 64));
+    }
+
+    function isValidStyleMap(st) {
+      return st is map
+        && st.keys().hasAll([
+          'gender', 'skinTone', 'action', 'hair', 'hairColor',
+          'top', 'topColor', 'bottom', 'bottomColor', 'shoe', 'shoeColor', 'face'
+        ])
+        && st.keys().hasOnly([
+          'gender', 'skinTone', 'action', 'hair', 'hairColor',
+          'top', 'topColor', 'bottom', 'bottomColor', 'shoe', 'shoeColor', 'face'
+        ])
+        && (st.gender == 'male' || st.gender == 'female')
+        && isValidString(st.skinTone, 1, 24)
+        && isValidString(st.action, 1, 32)
+        && isValidString(st.hair, 1, 32)
+        && isValidString(st.hairColor, 1, 24)
+        && isValidString(st.top, 1, 32)
+        && isValidString(st.topColor, 1, 24)
+        && isValidString(st.bottom, 1, 32)
+        && isValidString(st.bottomColor, 1, 24)
+        && isValidString(st.shoe, 1, 32)
+        && isValidString(st.shoeColor, 1, 24)
+        && isValidString(st.face, 1, 32);
+    }
+
+    function isValidWalletMap(w) {
+      return w is map
+        && w.keys().hasAll([
+          'balance', 'dailyEarned', 'dailyDate', 'welcomeClaimed',
+          'freeItemTickets', 'unlockedDmUids'
+        ])
+        && w.keys().hasOnly([
+          'balance', 'dailyEarned', 'dailyDate', 'welcomeClaimed',
+          'freeItemTickets', 'unlockedDmUids'
+        ])
+        && w.balance is number && w.balance >= 0 && w.balance <= 1000000000
+        // Service Policy: daily passive earn cap is strictly 15,000 C
+        && w.dailyEarned is number && w.dailyEarned >= 0 && w.dailyEarned <= 15000
+        && isValidString(w.dailyDate, 10, 10)
+        && w.dailyDate.matches('^\\d{4}-\\d{2}-\\d{2}$')
+        && w.welcomeClaimed is bool
+        && w.freeItemTickets is number && w.freeItemTickets >= 0 && w.freeItemTickets <= 10000
+        && isValidStringList(w.unlockedDmUids, 200);
+    }
+
+    function isValidUserAccount(data, userId) {
+      return data.keys().hasAll([
+          'ownerId', 'gameUid', 'nickname', 'age', 'gender', 'mbti',
+          'ideal', 'interest', 'status', 'address', 'oneLiner', 'email',
+          'style', 'unlocked', 'ownedPasses', 'blockedUsers', 'wallet',
+          'createdAt', 'updatedAt'
+        ])
+        && data.keys().hasOnly([
+          'ownerId', 'gameUid', 'nickname', 'age', 'gender', 'mbti',
+          'ideal', 'interest', 'status', 'address', 'oneLiner', 'email',
+          'style', 'unlocked', 'ownedPasses', 'blockedUsers', 'wallet',
+          'createdAt', 'updatedAt'
+        ])
+        && isValidId(data.ownerId)
+        && data.ownerId == userId
+        && data.ownerId == request.auth.uid
+        && isValidGameUid(data.gameUid)
+        && isValidString(data.nickname, 1, 24)
+        // Service Policy: Adult 19+ lounge (19..80)
+        && data.age is number && data.age >= 19 && data.age <= 80
+        && (data.gender == '남성' || data.gender == '여성')
+        && isValidString(data.mbti, 2, 8)
+        && isValidString(data.ideal, 0, 60)
+        && isValidString(data.interest, 0, 80)
+        && isValidString(data.status, 0, 60)
+        && isValidString(data.address, 0, 40)
+        && isValidString(data.oneLiner, 0, 80)
+        && isValidString(data.email, 0, 120)
+        && (data.email == '' || data.email == request.auth.token.email)
+        && isValidStyleMap(data.style)
+        && isValidStringList(data.unlocked, 160)
+        && data.ownedPasses is map && data.ownedPasses.size() <= 40
+        && isValidStringList(data.blockedUsers, 100)
+        && isValidWalletMap(data.wallet)
+        && data.createdAt is timestamp
+        && data.updatedAt is timestamp;
+    }
+
+    function isValidFriendEntry(data, userId) {
+      return data.keys().hasAll([
+          'ownerId', 'friendUid', 'name', 'age', 'gender', 'mbti',
+          'ideal', 'interest', 'oneLiner', 'createdAt', 'updatedAt'
+        ])
+        && data.keys().hasOnly([
+          'ownerId', 'friendUid', 'name', 'age', 'gender', 'mbti',
+          'ideal', 'interest', 'oneLiner', 'createdAt', 'updatedAt'
+        ])
+        && isValidId(data.ownerId)
+        && data.ownerId == userId
+        && data.ownerId == request.auth.uid
+        && isValidString(data.friendUid, 1, 32)
+        && isValidString(data.name, 1, 24)
+        && data.age is number && data.age >= 19 && data.age <= 80
+        && (data.gender == '남성' || data.gender == '여성')
+        && isValidString(data.mbti, 0, 8)
+        && isValidString(data.ideal, 0, 60)
+        && isValidString(data.interest, 0, 80)
+        && isValidString(data.oneLiner, 0, 80)
+        && data.createdAt is timestamp
+        && data.updatedAt is timestamp;
+    }
+
+    function isValidCoinTransaction(data, userId) {
+      return data.keys().hasAll([
+          'ownerId', 'delta', 'balanceAfter', 'label', 'category', 'createdAt'
+        ])
+        && data.keys().hasOnly([
+          'ownerId', 'delta', 'balanceAfter', 'label', 'category', 'createdAt'
+        ])
+        && isValidId(data.ownerId)
+        && data.ownerId == userId
+        && data.ownerId == request.auth.uid
+        && data.delta is number && data.delta >= -5000000 && data.delta <= 3500000
+        && data.balanceAfter is number && data.balanceAfter >= 0 && data.balanceAfter <= 1000000000
+        && isValidString(data.label, 1, 100)
+        && data.category in ['bonus', 'charge', 'shop', 'vip', 'fish', 'reward', 'other']
+        && data.createdAt is timestamp;
+    }
+
+    function isValidPublicProfile(data, userId) {
+      return data.keys().hasAll([
+          'ownerId', 'gameUid', 'nickname', 'gender', 'mbti', 'oneLiner',
+          'createdAt', 'updatedAt'
+        ])
+        && data.keys().hasOnly([
+          'ownerId', 'gameUid', 'nickname', 'gender', 'mbti', 'oneLiner',
+          'createdAt', 'updatedAt'
+        ])
+        && isValidId(data.ownerId)
+        && data.ownerId == userId
+        && data.ownerId == request.auth.uid
+        && isValidGameUid(data.gameUid)
+        && isValidString(data.nickname, 1, 24)
+        && (data.gender == '남성' || data.gender == '여성')
+        && isValidString(data.mbti, 0, 8)
+        && isValidString(data.oneLiner, 0, 80)
+        && data.createdAt is timestamp
+        && data.updatedAt is timestamp;
+    }
+
+    function isValidUserReport(data) {
+      return data.keys().hasAll([
+          'reporterId', 'reporterGameUid', 'targetName', 'reason', 'detail', 'status', 'createdAt'
+        ])
+        && data.keys().hasOnly([
+          'reporterId', 'reporterGameUid', 'targetName', 'reason', 'detail', 'status', 'createdAt'
+        ])
+        && isValidId(data.reporterId)
+        && data.reporterId == request.auth.uid
+        && isValidString(data.reporterGameUid, 0, 16)
+        && isValidString(data.targetName, 1, 24)
+        && data.reason in ['욕설 / 비하 표현', '부적절한 만남 유도', '도배 / 스팸', '기타 불쾌한 행위']
+        && isValidString(data.detail, 0, 400)
+        && data.status in ['open', 'reviewed', 'resolved']
+        && data.createdAt is timestamp;
+    }
+
+    function parentUserExists(userId) {
+      return exists(/databases/$(database)/documents/users/$(userId));
+    }
+
+    // =====================================================
+    // 1. PRIVATE USER ACCOUNT & CLOUD SAVE (/users/{userId})
+    // =====================================================
+    match /users/{userId} {
+      // Strictly owner-only read; no blanket list
+      allow get: if isOwner(userId) && isValidId(userId);
+      allow list: if false;
+
+      allow create: if isVerifiedOwner(userId)
+        && isValidId(userId)
+        && isValidUserAccount(incoming(), userId)
+        && incoming().createdAt == request.time
+        && incoming().updatedAt == request.time;
+
+      allow update: if isVerifiedOwner(userId)
+        && isValidId(userId)
+        && isValidUserAccount(incoming(), userId)
+        && incoming().ownerId == existing().ownerId
+        && incoming().createdAt == existing().createdAt
+        && incoming().updatedAt == request.time
+        // Service Policy anti-tamper guard: block arbitrary single-write coin/voucher inflation
+        && incoming().wallet.balance <= existing().wallet.balance + 3500000
+        && incoming().wallet.freeItemTickets <= existing().wallet.freeItemTickets + 5
+        && (
+          // Action: Update profile details
+          incoming().diff(existing()).affectedKeys().hasOnly([
+            'gameUid', 'nickname', 'age', 'gender', 'mbti', 'ideal',
+            'interest', 'status', 'address', 'oneLiner', 'email', 'updatedAt'
+          ])
+          // Action: Sync game state (style, unlocked inventory, passes, blocked list, wallet)
+          || incoming().diff(existing()).affectedKeys().hasOnly([
+            'style', 'unlocked', 'ownedPasses', 'blockedUsers', 'wallet', 'updatedAt'
+          ])
+          // Action: Full verified cloud save sync
+          || incoming().diff(existing()).affectedKeys().hasOnly([
+            'gameUid', 'nickname', 'age', 'gender', 'mbti', 'ideal',
+            'interest', 'status', 'address', 'oneLiner', 'email',
+            'style', 'unlocked', 'ownedPasses', 'blockedUsers', 'wallet', 'updatedAt'
+          ])
+        );
+
+      allow delete: if isVerifiedOwner(userId) && isValidId(userId);
+
+      // -----------------------------------------------------
+      // 1A. PRIVATE FRIENDS SUBCOLLECTION
+      // -----------------------------------------------------
+      match /friends/{friendDocId} {
+        allow get: if isOwner(userId) && isValidId(userId) && isValidId(friendDocId);
+        allow list: if isOwner(userId)
+          && isValidId(userId)
+          && existing().ownerId == request.auth.uid;
+
+        allow create: if isVerifiedOwner(userId)
+          && isValidId(userId)
+          && isValidId(friendDocId)
+          && isValidFriendEntry(incoming(), userId)
+          && incoming().createdAt == request.time
+          && incoming().updatedAt == request.time
+          && parentUserExists(userId);
+
+        allow update: if isVerifiedOwner(userId)
+          && isValidId(userId)
+          && isValidId(friendDocId)
+          && isValidFriendEntry(incoming(), userId)
+          && incoming().ownerId == existing().ownerId
+          && incoming().createdAt == existing().createdAt
+          && incoming().updatedAt == request.time
+          && incoming().diff(existing()).affectedKeys().hasOnly([
+            'friendUid', 'name', 'age', 'gender', 'mbti',
+            'ideal', 'interest', 'oneLiner', 'updatedAt'
+          ])
+          && parentUserExists(userId);
+
+        allow delete: if isVerifiedOwner(userId)
+          && isValidId(userId)
+          && isValidId(friendDocId)
+          && parentUserExists(userId);
+      }
+
+      // -----------------------------------------------------
+      // 1B. APPEND-ONLY COIN TRANSACTIONS LEDGER
+      // -----------------------------------------------------
+      match /transactions/{txId} {
+        allow get: if isOwner(userId) && isValidId(userId) && isValidId(txId);
+        allow list: if isOwner(userId)
+          && isValidId(userId)
+          && existing().ownerId == request.auth.uid;
+
+        allow create: if isVerifiedOwner(userId)
+          && isValidId(userId)
+          && isValidId(txId)
+          && isValidCoinTransaction(incoming(), userId)
+          && incoming().createdAt == request.time
+          && parentUserExists(userId);
+
+        // Ledger records are immutable once created
+        allow update, delete: if false;
+      }
+    }
+
+    // =====================================================
+    // 2. NON-PII PUBLIC VILLAGE CARDS (/publicProfiles/{userId})
+    // =====================================================
+    match /publicProfiles/{userId} {
+      // Direct get by signed-in members only; no scraping via list
+      allow get: if isSignedIn() && isValidId(userId);
+      allow list: if false;
+
+      allow create: if isVerifiedOwner(userId)
+        && isValidId(userId)
+        && isValidPublicProfile(incoming(), userId)
+        && incoming().createdAt == request.time
+        && incoming().updatedAt == request.time;
+
+      allow update: if isVerifiedOwner(userId)
+        && isValidId(userId)
+        && isValidPublicProfile(incoming(), userId)
+        && incoming().ownerId == existing().ownerId
+        && incoming().createdAt == existing().createdAt
+        && incoming().updatedAt == request.time
+        && incoming().diff(existing()).affectedKeys().hasOnly([
+          'gameUid', 'nickname', 'gender', 'mbti', 'oneLiner', 'updatedAt'
+        ]);
+
+      allow delete: if isVerifiedOwner(userId) && isValidId(userId);
+    }
+
+    // =====================================================
+    // 3. USER ABUSE REPORTS (/reports/{reportId})
+    //    - Verified users can submit open reports (write-only)
+    //    - Strictly operator-only read & moderation status update
+    // =====================================================
+    match /reports/{reportId} {
+      allow get: if isAdmin() && isValidId(reportId);
+      allow list: if isAdmin();
+
+      allow create: if isVerifiedUser()
+        && isValidId(reportId)
+        && isValidUserReport(incoming())
+        && incoming().status == 'open'
+        && incoming().createdAt == request.time;
+
+      allow update: if isAdmin()
+        && isValidId(reportId)
+        && isValidUserReport(incoming())
+        && incoming().reporterId == existing().reporterId
+        && incoming().createdAt == existing().createdAt
+        && incoming().diff(existing()).affectedKeys().hasOnly(['status']);
+
+      allow delete: if false;
+    }
+  }
+}

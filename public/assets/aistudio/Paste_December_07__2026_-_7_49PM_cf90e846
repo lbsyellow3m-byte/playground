@@ -1,0 +1,649 @@
+// === PART 4 시작 ===
+// ==========================================
+// 11. 결제 모달, 내 스타일샵 UI, 내 차고 UI (신규 차량 3종 · 신규 랩핑 4종 포함)
+// ==========================================
+let pendingCheckout = [], pendingCheckoutCb = null;
+function openCheckout(items, onDone) {
+  pendingCheckout = items; pendingCheckoutCb = onDone;
+  document.getElementById('checkout-list').innerHTML = items.map((x) => `<div class="checkout-item"><span>${x.label}</span><strong>₩${x.price.toLocaleString()}</strong></div>`).join('');
+  document.getElementById('checkout-price').textContent = `₩${items.reduce((s, x) => s + x.price, 0).toLocaleString()}`;
+  openModal('modal-checkout');
+}
+document.getElementById('btn-confirm-pay').addEventListener('click', () => {
+  pendingCheckout.forEach((x) => { if (!x.key.startsWith('table:')) unlocked.add(x.key); });
+  try { localStorage.setItem('pulse_unlocked_items_v2', JSON.stringify([...unlocked])); } catch {}
+  closeModal('modal-checkout'); clubAudio.playSfx(720, 1280, 0.22); updateDockLocks();
+  if (pendingCheckoutCb) pendingCheckoutCb();
+});
+function updateDockLocks() { document.querySelectorAll('.premium-dock').forEach((b) => b.classList.toggle('unlocked', unlocked.has(`action:${b.dataset.action}`))); }
+updateDockLocks();
+
+const custPanel = document.getElementById('customizer-panel'), garagePanel = document.getElementById('garage-panel'), saveBtn = document.getElementById('btn-save-customizer');
+let preShopCamMode = 'third', returnLoc = null;
+
+function captureReturnLoc() {
+  returnLoc = { world: currentWorld, x: player.group.position.x, y: playerY, z: player.group.position.z, rotY: player.group.rotation.y, camPos: camera.position.clone(), target: controls.target.clone() };
+}
+function getLockedCustItems() {
+  const arr = [], chk = (cat, list, id) => { const it = list.find((x) => x.id === id); if (it && it.price > 0 && !unlocked.has(`${cat}:${it.id}`)) arr.push({ key: `${cat}:${it.id}`, label: it.label, price: it.price }); };
+  chk('action', ACTION_OPT, playerStyle.action); chk('hair', HAIR_OPT[playerStyle.gender], playerStyle.hair); chk('top', TOP_OPT[playerStyle.gender], playerStyle.top);
+  chk('bottom', BOT_OPT[playerStyle.gender], playerStyle.bottom); chk('shoe', SHOE_OPT, playerStyle.shoe); chk('face', FACE_OPT, playerStyle.face); return arr;
+}
+function updSaveBtn() {
+  const lk = getLockedCustItems();
+  if (lk.length > 0) { saveBtn.textContent = `💳 유료 아이템 결제 후 저장 (₩${lk.reduce((s, x) => s + x.price, 0).toLocaleString()})`; saveBtn.classList.add('pay-mode'); }
+  else { saveBtn.textContent = '저장하고 나가기'; saveBtn.classList.remove('pay-mode'); }
+}
+function rCols(id, cols, cur, cb) { const b = document.getElementById(id); b.innerHTML = cols.map((c) => `<button class="color-dot ${cur === c ? 'active' : ''}" style="background:${c}" data-val="${c}"></button>`).join(''); b.querySelectorAll('.color-dot').forEach((el) => el.addEventListener('click', () => { cb(el.dataset.val); buildAppearance(player, playerStyle); renderCust(); clubAudio.playSfx(640, 820, 0.06); })); }
+function rOpts(id, cat, list, cur, cb) {
+  const b = document.getElementById(id);
+  b.innerHTML = list.map((it) => { const p = it.price > 0, own = !p || unlocked.has(`${cat}:${it.id}`); return `<button class="opt-btn ${p ? 'premium' : ''} ${cur === it.id ? 'active' : ''}" data-val="${it.id}"><span>${it.label}</span>${p ? `<span class="price-badge ${own ? 'owned' : ''}">${own ? '✓ 보유' : '🔒 ₩' + it.price.toLocaleString()}</span>` : ''}</button>`; }).join('');
+  b.querySelectorAll('.opt-btn').forEach((el) => el.addEventListener('click', () => { cb(el.dataset.val); buildAppearance(player, playerStyle); renderCust(); clubAudio.playSfx(600, 860, 0.08); }));
+}
+function renderCust() {
+  document.querySelectorAll('#cust-gender .opt-btn').forEach((b) => b.classList.toggle('active', b.dataset.val === playerStyle.gender));
+  rOpts('cust-action', 'action', ACTION_OPT, playerStyle.action, (v) => { playerStyle.action = v; player.action = v; });
+  rOpts('cust-hair', 'hair', HAIR_OPT[playerStyle.gender], playerStyle.hair, (v) => (playerStyle.hair = v)); rCols('cust-hair-color', H_COLS, playerStyle.hairColor, (v) => (playerStyle.hairColor = v));
+  rOpts('cust-top', 'top', TOP_OPT[playerStyle.gender], playerStyle.top, (v) => (playerStyle.top = v)); rCols('cust-top-color', C_COLS, playerStyle.topColor, (v) => (playerStyle.topColor = v));
+  rOpts('cust-bottom', 'bottom', BOT_OPT[playerStyle.gender], playerStyle.bottom, (v) => (playerStyle.bottom = v)); rCols('cust-bottom-color', C_COLS, playerStyle.bottomColor, (v) => (playerStyle.bottomColor = v));
+  rOpts('cust-shoe', 'shoe', SHOE_OPT, playerStyle.shoe, (v) => (playerStyle.shoe = v)); rCols('cust-shoe-color', S_COLS, playerStyle.shoeColor, (v) => (playerStyle.shoeColor = v));
+  rOpts('cust-face', 'face', FACE_OPT, playerStyle.face, (v) => (playerStyle.face = v)); updSaveBtn();
+}
+document.querySelectorAll('#cust-gender .opt-btn').forEach((b) => b.addEventListener('click', () => { playerStyle.gender = b.dataset.val; playerStyle.hair = HAIR_OPT[playerStyle.gender][0].id; playerStyle.top = TOP_OPT[playerStyle.gender][0].id; playerStyle.bottom = BOT_OPT[playerStyle.gender][0].id; buildAppearance(player, playerStyle); renderCust(); }));
+
+function enterShop() { if (isCustomizing || isInGarage || isTransitioning) return; captureReturnLoc(); playerStyle.action = player.action; savedBackup = { ...playerStyle }; preShopCamMode = cameraMode; switchWorld('shop'); }
+function exitShop(save) {
+  if (!isCustomizing || isTransitioning) return;
+  if (!save) { playerStyle = { ...savedBackup }; player.action = playerStyle.action; buildAppearance(player, playerStyle); }
+  else { player.action = playerStyle.action; try { localStorage.setItem('pulse_player_style_v3', JSON.stringify(playerStyle)); } catch {} document.querySelectorAll('.dock-btn').forEach((b) => b.classList.toggle('active', b.dataset.action === player.action)); showToast('✨ 스타일 & 동작 저장 완료!'); clubAudio.playSfx(680, 1100, 0.16); }
+  switchWorld(returnLoc ? returnLoc.world : 'plaza', 'restore');
+}
+document.getElementById('btn-open-shop').addEventListener('click', enterShop);
+saveBtn.addEventListener('click', () => { const lk = getLockedCustItems(); if (lk.length > 0) openCheckout(lk, () => exitShop(true)); else exitShop(true); });
+document.getElementById('btn-close-customizer').addEventListener('click', () => exitShop(false));
+
+const VEH_OPT = [
+  { id: 'moto', label: '🏍️ 2인승 슈퍼바이크', price: 5900 },
+  { id: 'supercar', label: '🏎️ 2인승 슈퍼카', price: 9900 },
+  { id: 'convertible', label: '🚘 2인승 오픈카 로드스터', price: 11900 },
+  { id: 'suv', label: '🚙 2인승 럭셔리 G-SUV', price: 12900 },
+  { id: 'hoverbike', label: '🛸 2인승 네온 호버바이크', price: 14900 },
+];
+const WRAP_OPT = [
+  { id: 'none', label: '기본 단색 (무료)', price: 0 },
+  { id: 'leopard', label: '🐆 럭셔리 호피 랩핑', price: 2900 },
+  { id: 'galaxy', label: '🌌 갤럭시 랩핑', price: 3500 },
+  { id: 'flame', label: '🔥 네온 플레임 랩핑', price: 3200 },
+  { id: 'holo', label: '💎 홀로그램 랩핑', price: 3900 },
+  { id: 'neon_camo', label: '🎨 네온 카모 랩핑', price: 3900 },
+  { id: 'cyber_grid', label: '🌐 사이버 그리드 랩핑', price: 4200 },
+  { id: 'rainbow_wave', label: '🌈 레인보우 웨이브 랩핑', price: 4500 },
+  { id: 'gold_baroque', label: '👑 골드 바로크 랩핑', price: 4900 },
+];
+const V_COLS = ['#e63946', '#18181c', '#f5f5f5', '#ffd166', '#00d4ff', '#9d4edd', '#06d6a0'];
+let garageSel = { type: 'moto', color: '#e63946', wrap: 'none' }, spawnedPremiumVeh = null, garagePreviewRotY = 0.65;
+
+function updateGaragePreview() { garagePreviewHolder.clear(); garagePreviewHolder.add(buildPremiumVehicle(garageSel.type, garageSel.color, garageSel.wrap).group); garagePreviewHolder.rotation.y = garagePreviewRotY; }
+function renderGarage() {
+  const vBox = document.getElementById('garage-vehicles');
+  vBox.innerHTML = VEH_OPT.map((v) => { const own = unlocked.has(`veh:${v.id}`); return `<button class="opt-btn premium ${garageSel.type === v.id ? 'active' : ''}" data-val="${v.id}"><span>${v.label}</span><span class="price-badge ${own ? 'owned' : ''}">${own ? '✓ 보유' : '🔒 ₩' + v.price.toLocaleString()}</span></button>`; }).join('');
+  vBox.querySelectorAll('.opt-btn').forEach((b) => b.addEventListener('click', () => { garageSel.type = b.dataset.val; renderGarage(); updateGaragePreview(); clubAudio.playSfx(600, 820, 0.08); }));
+  const cBox = document.getElementById('garage-colors');
+  cBox.innerHTML = V_COLS.map((c) => `<button class="color-dot ${garageSel.color === c && garageSel.wrap === 'none' ? 'active' : ''}" style="background:${c}" data-val="${c}"></button>`).join('');
+  cBox.querySelectorAll('.color-dot').forEach((b) => b.addEventListener('click', () => { garageSel.color = b.dataset.val; garageSel.wrap = 'none'; renderGarage(); updateGaragePreview(); clubAudio.playSfx(640, 820, 0.06); }));
+  const wBox = document.getElementById('garage-wraps');
+  wBox.innerHTML = WRAP_OPT.map((w) => { const p = w.price > 0, own = !p || unlocked.has(`wrap:${w.id}`); return `<button class="opt-btn ${p ? 'premium' : ''} ${garageSel.wrap === w.id ? 'active' : ''}" data-val="${w.id}"><span>${w.label}</span>${p ? `<span class="price-badge ${own ? 'owned' : ''}">${own ? '✓ 보유' : '🔒 ₩' + w.price.toLocaleString()}</span>` : ''}</button>`; }).join('');
+  wBox.querySelectorAll('.opt-btn').forEach((b) => b.addEventListener('click', () => { garageSel.wrap = b.dataset.val; renderGarage(); updateGaragePreview(); clubAudio.playSfx(620, 860, 0.08); }));
+  const vItem = VEH_OPT.find((x) => x.id === garageSel.type), wItem = WRAP_OPT.find((x) => x.id === garageSel.wrap), needPay = [];
+  if (!unlocked.has(`veh:${vItem.id}`)) needPay.push({ key: `veh:${vItem.id}`, label: vItem.label, price: vItem.price });
+  if (wItem.price > 0 && !unlocked.has(`wrap:${wItem.id}`)) needPay.push({ key: `wrap:${wItem.id}`, label: wItem.label, price: wItem.price });
+  const btn = document.getElementById('btn-garage-action');
+  if (needPay.length > 0) { btn.textContent = `💳 결제 후 현재 위치에 소환 (₩${needPay.reduce((s, x) => s + x.price, 0).toLocaleString()})`; btn.classList.add('pay-mode'); }
+  else { btn.textContent = '🚀 현재 위치에 소환하고 탑승하기'; btn.classList.remove('pay-mode'); }
+}
+function enterGarage() { if (isCustomizing || isInGarage || isTransitioning) return; captureReturnLoc(); preShopCamMode = cameraMode; switchWorld('garage'); }
+function exitGarage(spawnVeh) {
+  if (!isInGarage || isTransitioning) return;
+  switchWorld(returnLoc ? returnLoc.world : 'plaza', 'restore', () => {
+    if (spawnVeh && currentWorld === 'plaza') {
+      if (spawnedPremiumVeh) { plazaGroup.remove(spawnedPremiumVeh.group); const i = plazaVehicles.indexOf(spawnedPremiumVeh); if (i >= 0) plazaVehicles.splice(i, 1); }
+      spawnedPremiumVeh = buildPremiumVehicle(garageSel.type, garageSel.color, garageSel.wrap);
+      spawnedPremiumVeh.group.position.set(player.group.position.x, 0, player.group.position.z);
+      spawnedPremiumVeh.group.rotation.y = player.group.rotation.y;
+      plazaGroup.add(spawnedPremiumVeh.group); plazaVehicles.push(spawnedPremiumVeh);
+      toggleVehicle(spawnedPremiumVeh);
+    }
+  });
+}
+document.getElementById('btn-open-garage').addEventListener('click', enterGarage);
+document.getElementById('btn-close-garage').addEventListener('click', () => exitGarage(false));
+document.getElementById('btn-garage-action').addEventListener('click', () => {
+  const vItem = VEH_OPT.find((x) => x.id === garageSel.type), wItem = WRAP_OPT.find((x) => x.id === garageSel.wrap), needPay = [];
+  if (!unlocked.has(`veh:${vItem.id}`)) needPay.push({ key: `veh:${vItem.id}`, label: vItem.label, price: vItem.price });
+  if (wItem.price > 0 && !unlocked.has(`wrap:${wItem.id}`)) needPay.push({ key: `wrap:${wItem.id}`, label: wItem.label, price: wItem.price });
+  if (needPay.length > 0) openCheckout(needPay, () => { renderGarage(); exitGarage(true); }); else exitGarage(true);
+});
+
+// ==========================================
+// 12. 파티클, 월드 전환 (런던 KST 하늘 복원), 카메라
+// ==========================================
+const parts = [];
+function spawnParts(p, orig, cnt, col, sy, spr, life, sz, grav = 6.5) {
+  const geo = new THREE.SphereGeometry(sz, 6, 6), mat = new THREE.MeshBasicMaterial({ color: col, transparent: true, opacity: 0.95 });
+  for (let i = 0; i < cnt; i++) {
+    const m = new THREE.Mesh(geo, mat.clone());
+    m.position.copy(orig); p.add(m);
+    parts.push({ parent: p, mesh: m, vel: new THREE.Vector3((Math.random() - 0.5) * spr, sy * (0.65 + Math.random() * 0.65), (Math.random() - 0.5) * spr), life, maxLife: life, g: grav });
+  }
+}
+let flameTimer = 0;
+const clubFlashOverlay = document.getElementById('club-flash-overlay');
+
+let desiredCamDist = 14.5;
+
+function applySplitCenterCam(isGarageView = false) {
+  const w = window.innerWidth, h = window.innerHeight;
+  camera.setViewOffset(w, h, -w * 0.25, 0, w, h);
+  if (isGarageView) { camera.position.set(0, 2.8, 7.6); camera.lookAt(0, 1.0, 0); }
+  else { camera.position.set(0, 1.85, 5.1); camera.lookAt(0, 1.4, 0); }
+}
+
+const worldFade = document.getElementById('world-fade'); let isTransitioning = false;
+function switchWorld(tw, fw = null, onAfterSwitch = null) {
+  if (isTransitioning || currentWorld === tw) return;
+  isTransitioning = true; worldFade.classList.add('active'); clubAudio.playSfx(440, 880, 0.18);
+  setTimeout(() => {
+    if (isSeated) toggleSeat(); if (ridingVeh) toggleVehicle();
+    if (tw === 'plaza' && sessionOccupiedTable) { clearTableVisual(sessionOccupiedTable); sessionOccupiedTable = null; clearChampagneShow(); }
+    clickTarget = null; currentWorld = tw;
+    plazaGroup.visible = tw === 'plaza'; club1Group.visible = tw === 'club1'; club2Group.visible = tw === 'club2';
+    shopGroup.visible = tw === 'shop'; garageGroup.visible = tw === 'garage';
+    isCustomizing = tw === 'shop'; isInGarage = tw === 'garage';
+    const inStudio = isCustomizing || isInGarage;
+    custPanel.classList.toggle('hidden', !isCustomizing);
+    garagePanel.classList.toggle('hidden', !isInGarage);
+    globalChatEl.classList.toggle('hidden', inStudio);
+    document.getElementById('hud-top').classList.toggle('hidden', inStudio);
+    document.getElementById('action-dock').classList.toggle('hidden', inStudio);
+    document.querySelectorAll('.plaza-only').forEach((el) => el.classList.toggle('hidden', tw !== 'plaza'));
+    if (tw !== 'club1' && tw !== 'club2') clubFlashOverlay.style.opacity = '0';
+
+    if (tw === 'shop') {
+      scene.background.setHex(0x22201f); scene.fog.color.setHex(0x22201f); scene.fog.density = 0.008; hemiLight.intensity = 2.2; dirLight.intensity = 1.5; dirLight.color.setHex(0xffffff);
+      if (cameraMode === 'first') { cameraMode = 'third'; fpArmsGroup.visible = false; }
+      controls.enabled = false; player.group.visible = true; player.group.position.set(0, 0.28, 0); player.group.rotation.y = 0; playerY = 0.28;
+      applySplitCenterCam(false); renderCust(); interactPrompt.classList.add('hidden'); clubAudio.setMuffle(false);
+    } else if (tw === 'garage') {
+      scene.background.setHex(0x161922); scene.fog.color.setHex(0x161922); scene.fog.density = 0.006; hemiLight.intensity = 2.2; dirLight.intensity = 1.45; dirLight.color.setHex(0xffffff);
+      if (cameraMode === 'first') { cameraMode = 'third'; fpArmsGroup.visible = false; }
+      controls.enabled = false; player.group.visible = false;
+      applySplitCenterCam(true); renderGarage(); updateGaragePreview(); interactPrompt.classList.add('hidden'); clubAudio.setMuffle(false);
+    } else {
+      camera.clearViewOffset(); camera.aspect = window.innerWidth / window.innerHeight; camera.updateProjectionMatrix();
+      player.group.visible = cameraMode === 'third';
+      if (tw === 'plaza') {
+        updateKstSky();
+        controls.enabled = cameraMode === 'third';
+        document.getElementById('brand-title').textContent = 'LONDON'; clubAudio.setMuffle(true);
+      } else if (tw === 'club1') {
+        scene.background.setHex(0x141826); scene.fog.color.setHex(0x141826); scene.fog.density = 0.0045; hemiLight.intensity = 2.1; dirLight.intensity = 1.3; dirLight.color.setHex(0xffffff); controls.enabled = cameraMode === 'third';
+        document.getElementById('brand-title').textContent = 'PULSE'; clubAudio.setMuffle(false);
+      } else {
+        scene.background.setHex(0x122020); scene.fog.color.setHex(0x122020); scene.fog.density = 0.0045; hemiLight.intensity = 2.15; dirLight.intensity = 1.35; dirLight.color.setHex(0xffffff); controls.enabled = cameraMode === 'third';
+        document.getElementById('brand-title').textContent = 'NOIR'; clubAudio.setMuffle(false);
+      }
+
+      if (fw === 'restore' && returnLoc) {
+        player.group.position.set(returnLoc.x, returnLoc.y, returnLoc.z);
+        player.group.rotation.y = returnLoc.rotY; playerY = returnLoc.y;
+        controls.target.copy(returnLoc.target); camera.position.copy(returnLoc.camPos);
+        desiredCamDist = camera.position.distanceTo(controls.target);
+        if (preShopCamMode === 'first') toggleCameraMode();
+      } else if (tw === 'plaza') {
+        const sx = fw === 'club2' ? 36 : -36;
+        player.group.position.set(sx, 0, -18); player.group.rotation.y = 0; playerY = 0; fpYaw = Math.PI; fpPitch = 0;
+        controls.target.set(sx, 1.5, -18); camera.position.set(sx, 8, -6);
+        desiredCamDist = camera.position.distanceTo(controls.target);
+      } else if (tw === 'club1') {
+        player.group.position.set(0, 0, 0); player.group.rotation.y = Math.PI; playerY = 0; fpYaw = 0; fpPitch = 0;
+        controls.target.set(0, 1.5, 0); camera.position.set(0, 6.2, 10.5);
+        desiredCamDist = camera.position.distanceTo(controls.target);
+      } else {
+        player.group.position.set(0, 0, 9.5); player.group.rotation.y = Math.PI; playerY = 0; fpYaw = 0; fpPitch = 0;
+        controls.target.set(0, 1.5, 9.5); camera.position.set(0, 6.2, 19.5);
+        desiredCamDist = camera.position.distanceTo(controls.target);
+      }
+      if (onAfterSwitch) onAfterSwitch();
+    }
+    updateVipHudButtons();
+    setTimeout(() => { worldFade.classList.remove('active'); isTransitioning = false; }, 120);
+  }, 280);
+}
+
+let cameraMode = 'third', fpYaw = 0, fpPitch = 0, isDraggingView = false, lastPt = { x: 0, y: 0 };
+const btnCamMode = document.getElementById('btn-camera-mode');
+function toggleCameraMode() {
+  if (isCustomizing || isInGarage) return;
+  if (cameraMode === 'third') {
+    cameraMode = 'first'; controls.enabled = false; player.group.visible = false; fpArmsGroup.visible = true;
+    const d = new THREE.Vector3(); camera.getWorldDirection(d); fpYaw = Math.atan2(-d.x, -d.z); fpPitch = THREE.MathUtils.clamp(Math.asin(d.y), -1.1, 1.1);
+    btnCamMode.textContent = '👁️ 1인칭'; showToast('👁️ 1인칭 시점 전환');
+  } else {
+    cameraMode = 'third'; controls.enabled = true; player.group.visible = true; fpArmsGroup.visible = false;
+    controls.target.set(player.group.position.x, playerY + 1.5, player.group.position.z);
+    camera.position.set(player.group.position.x + Math.sin(fpYaw) * desiredCamDist * 0.9, playerY + 5.2, player.group.position.z + Math.cos(fpYaw) * desiredCamDist * 0.9);
+    btnCamMode.textContent = '👁️ 3인칭'; showToast('👁️ 3인칭 시점 전환');
+  }
+  clubAudio.playSfx(580, 760, 0.1);
+}
+btnCamMode.addEventListener('click', toggleCameraMode);
+
+const camDir = new THREE.Vector3();
+function applyCameraDistanceAndBounds() {
+  if (isCustomizing || isInGarage) return;
+  const t = controls.target;
+  camDir.copy(camera.position).sub(t);
+  const curLen = camDir.length();
+  if (curLen < 0.01) return;
+
+  camDir.normalize().multiplyScalar(desiredCamDist);
+
+  if (currentWorld === 'plaza') {
+    camera.position.copy(t).add(camDir);
+    camera.position.y = Math.max(1.0, camera.position.y);
+    camera.lookAt(t);
+    return;
+  }
+
+  const lim = CLUB_HALF - 1.3;
+  let maxScale = 1.0;
+  if (camDir.x > 0.001) maxScale = Math.min(maxScale, (lim - t.x) / camDir.x);
+  else if (camDir.x < -0.001) maxScale = Math.min(maxScale, (-lim - t.x) / camDir.x);
+  if (camDir.z > 0.001) maxScale = Math.min(maxScale, (lim - t.z) / camDir.z);
+  else if (camDir.z < -0.001) maxScale = Math.min(maxScale, (-lim - t.z) / camDir.z);
+  if (camDir.y > 0.001) maxScale = Math.min(maxScale, (WALL_HEIGHT - 1.4 - t.y) / camDir.y);
+  else if (camDir.y < -0.001) maxScale = Math.min(maxScale, (1.0 - t.y) / camDir.y);
+
+  const safeScale = THREE.MathUtils.clamp(maxScale, 0.25, 1.0);
+  camera.position.copy(t).addScaledVector(camDir, safeScale);
+  camera.lookAt(t);
+}
+
+function updateFloor2Transparency(dt) {
+  if (currentWorld !== 'club1' && currentWorld !== 'club2') return;
+  const px = player.group.position.x, pz = player.group.position.z;
+  const on1F = playerY < FLOOR2_Y - 1.5;
+  const underBalcony = currentWorld === 'club1' ? (Math.abs(px) > 17 || pz > 18) : (Math.abs(px) > 18 || Math.abs(pz) > 18);
+  const camBlocked = on1F && (underBalcony || camera.position.y > FLOOR2_Y - 0.6);
+  const targetOp = camBlocked ? 0.2 : 1.0, speed = Math.min(1, dt * 8);
+  if (currentWorld === 'club1') {
+    club1Floor2Mat.opacity += (targetOp - club1Floor2Mat.opacity) * speed;
+    club1Floor2Mat.depthWrite = club1Floor2Mat.opacity > 0.6;
+    club1RailMat.opacity += ((camBlocked ? 0.28 : 1.0) - club1RailMat.opacity) * speed;
+  } else {
+    club2Floor2Mat.opacity += (targetOp - club2Floor2Mat.opacity) * speed;
+    club2Floor2Mat.depthWrite = club2Floor2Mat.opacity > 0.6;
+  }
+}
+
+const sph = new THREE.Spherical(), off = new THREE.Vector3();
+renderer.domElement.addEventListener('wheel', (e) => {
+  e.preventDefault();
+  if (isCustomizing) { player.group.rotation.y += e.deltaX * 0.005; return; }
+  if (isInGarage) { garagePreviewRotY += e.deltaX * 0.006; garagePreviewHolder.rotation.y = garagePreviewRotY; return; }
+  if (cameraMode === 'first') {
+    fpYaw += e.deltaX * 0.0022;
+    fpPitch = THREE.MathUtils.clamp(fpPitch + e.deltaY * 0.002, -1.15, 1.15);
+    return;
+  }
+  off.copy(camera.position).sub(controls.target);
+  sph.setFromVector3(off);
+  if (e.ctrlKey) {
+    desiredCamDist = THREE.MathUtils.clamp(desiredCamDist * (1 + e.deltaY * 0.01), 4.0, 48.0);
+    sph.radius = desiredCamDist;
+  } else {
+    sph.theta += e.deltaX * 0.0024;
+    sph.phi = THREE.MathUtils.clamp(sph.phi + e.deltaY * 0.0022, 0.15, Math.PI / 2 - 0.04);
+    sph.radius = desiredCamDist;
+  }
+  off.setFromSpherical(sph);
+  camera.position.copy(controls.target).add(off);
+  controls.update();
+  applyCameraDistanceAndBounds();
+}, { passive: false });
+
+// ==========================================
+// 13. 상호작용, 입력 & 메인 루프
+// ==========================================
+let isSeated = false, curSeat = null, ridingVeh = null, activeInter = null, nearbyProfileNpc = null;
+const interactPrompt = document.getElementById('interact-prompt'), interactText = document.getElementById('interact-text');
+
+function toggleSeat(t = null) {
+  if (isSeated) { isSeated = false; curSeat = null; clubAudio.playSfx(420, 620, 0.1); return; }
+  if (t) { if (ridingVeh) toggleVehicle(); isSeated = true; curSeat = t; clickTarget = null; player.group.position.set(t.seatPos.x, t.seatPos.y, t.seatPos.z); playerY = t.seatPos.y; player.group.lookAt(t.lookTarget.x, t.lookTarget.y, t.lookTarget.z); clubAudio.playSfx(620, 880, 0.12); showToast(`🛋️ ${t.name}에 앉았습니다`); }
+}
+function toggleVehicle(veh = null) {
+  if (ridingVeh) { player.group.position.x += 2.0; playerY = 0; hasPassenger = false; passengerBuddy.group.visible = false; showToast(`${ridingVeh.name}에서 내렸습니다`); ridingVeh = null; clubAudio.playSfx(420, 560, 0.1); return; }
+  if (veh) { if (isSeated) toggleSeat(); ridingVeh = veh; clickTarget = null; player.group.position.set(veh.group.position.x, veh.driverOff.y, veh.group.position.z); player.group.rotation.y = veh.group.rotation.y; playerY = veh.driverOff.y; clubAudio.playSfx(580, 980, 0.14); showToast(veh.twoSeater ? `${veh.name} 탑승! (G 키로 2인승 동승자)` : `${veh.name} 탑승!`); }
+}
+function togglePassenger() {
+  if (!ridingVeh || !ridingVeh.twoSeater) return;
+  hasPassenger = !hasPassenger; passengerBuddy.group.visible = hasPassenger;
+  clubAudio.playSfx(hasPassenger ? 720 : 480, hasPassenger ? 1040 : 340, 0.12);
+  showToast(hasPassenger ? '👯 2인승 동승자가 탑승했습니다!' : '동승자가 내렸습니다.');
+}
+
+function execInter(allowProfile = false) {
+  if (isCustomizing || isInGarage) return;
+  if (ridingVeh) { toggleVehicle(); return; } if (isSeated) { toggleSeat(); return; } if (!activeInter) return;
+  if (activeInter.type === 'enter_club1') switchWorld('club1');
+  else if (activeInter.type === 'enter_club2') switchWorld('club2');
+  else if (activeInter.type === 'open_shop') enterShop();
+  else if (activeInter.type === 'open_garage') enterGarage();
+  else if (activeInter.type === 'exit_club') switchWorld('plaza', currentWorld);
+  else if (activeInter.type === 'seat') toggleSeat(activeInter.target);
+  else if (activeInter.type === 'buy_table') openTableVipModal(activeInter.target);
+  else if (activeInter.type === 'veh') toggleVehicle(activeInter.target);
+  else if (allowProfile && activeInter.type === 'profile') openProfileModal(activeInter.target);
+}
+interactPrompt.addEventListener('click', () => execInter(true));
+
+function takeSnap() {
+  const fl = document.getElementById('camera-flash'); fl.classList.add('flash'); setTimeout(() => fl.classList.remove('flash'), 220);
+  clubAudio.playSfx(950, 1300, 0.08); renderer.render(scene, camera);
+  const c = document.createElement('canvas'); c.width = renderer.domElement.width; c.height = renderer.domElement.height; const ctx = c.getContext('2d'); ctx.drawImage(renderer.domElement, 0, 0);
+  ctx.fillStyle = 'rgba(18,20,28,0.78)'; ctx.fillRect(28, c.height - 96, 380, 68);
+  ctx.fillStyle = '#e8b878'; ctx.font = 'bold 26px sans-serif'; ctx.fillText(`${{ plaza: 'LONDON PLAZA', club1: 'CLUB PULSE', club2: 'CLUB NOIR', shop: 'STYLE BOUTIQUE', garage: 'VIP GARAGE' }[currentWorld]} · LIVE`, 46, c.height - 58);
+  ctx.fillStyle = '#fff'; ctx.font = '18px sans-serif'; ctx.fillText(`${myNickname} · ${new Date().toLocaleDateString('ko-KR')}`, 46, c.height - 36);
+  const a = document.createElement('a'); a.download = `london-club-${Date.now()}.png`; a.href = c.toDataURL('image/png'); a.click();
+}
+function getFloorY(x, z, cy) {
+  if (currentWorld === 'plaza') return ridingVeh ? ridingVeh.driverOff.y : 0;
+  if (currentWorld === 'shop' || currentWorld === 'garage') return 0.28;
+  return calcClubFloorY(currentWorld, x, z, cy);
+}
+
+let playerY = 0, velY = 0, grounded = true; const GRAV = 25, JUMP = 10.2, keys = {};
+let clickTarget = null, pDown = { x: 0, y: 0 }; const ray = new THREE.Raycaster(), ptr = new THREE.Vector2();
+
+function setAct(a) {
+  const btn = document.querySelector(`[data-action="${a}"]`), price = Number(btn?.dataset.price || 0);
+  if (price > 0 && !unlocked.has(`action:${a}`)) { showToast('👕 내 스타일샵에서 구매 후 사용할 수 있습니다!'); openCheckout([{ key: `action:${a}`, label: `✨ 유료 액션: ${btn.querySelector('.label').textContent}`, price }], () => setAct(a)); return; }
+  player.action = a; playerStyle.action = a; clubAudio.playSfx(480, 740, 0.12);
+  document.querySelectorAll('.dock-btn').forEach((b) => b.classList.toggle('active', b.dataset.action === a));
+}
+document.querySelectorAll('.dock-btn').forEach((b) => b.addEventListener('click', () => setAct(b.dataset.action)));
+
+window.addEventListener('keydown', (e) => {
+  const tag = document.activeElement?.tagName;
+  if (tag === 'INPUT' || tag === 'SELECT' || tag === 'TEXTAREA') { if (e.code === 'Escape') document.activeElement.blur(); return; }
+  if (isCustomizing) { if (e.code === 'Escape') exitShop(false); return; }
+  if (isInGarage) { if (e.code === 'Escape') exitGarage(false); return; }
+  if (e.code === 'Space') { e.preventDefault(); if (isSeated) toggleSeat(); if (!ridingVeh && grounded) { velY = JUMP; grounded = false; clubAudio.playSfx(320, 680, 0.14); } return; }
+  if (e.code === 'KeyV') { toggleCameraMode(); return; }
+  if (e.code === 'KeyE') { execInter(false); return; }
+  if (e.code === 'KeyQ') {
+    if (sessionOccupiedTable && sessionOccupiedTable.club === currentWorld) {
+      const d = Math.hypot(sessionOccupiedTable.x - player.group.position.x, sessionOccupiedTable.z - player.group.position.z);
+      if (isSeated || d < 6.5) openTableVipModal(sessionOccupiedTable);
+    }
+    return;
+  }
+  if (e.code === 'KeyR') { if (nearbyProfileNpc) openProfileModal(nearbyProfileNpc); else showToast('가까이 있는 유저가 없습니다. (아바타를 직접 클릭해도 됩니다)'); return; }
+  if (e.code === 'KeyG') { togglePassenger(); return; }
+  keys[e.code] = true;
+  if (e.key === '1') setAct('dance'); if (e.key === '2') setAct('handsup'); if (e.key === '3') setAct('wave');
+  if (e.key === '4') setAct('backflip'); if (e.key === '5') setAct('breakdance'); if (e.key === '6') setAct('levitate');
+});
+window.addEventListener('keyup', (e) => { keys[e.code] = false; });
+
+renderer.domElement.addEventListener('pointerdown', (e) => {
+  if (document.activeElement && document.activeElement.tagName === 'INPUT') document.activeElement.blur();
+  pDown = { x: e.clientX, y: e.clientY };
+  if (isCustomizing || isInGarage || cameraMode === 'first') { isDraggingView = true; lastPt = { x: e.clientX, y: e.clientY }; }
+});
+renderer.domElement.addEventListener('pointermove', (e) => {
+  if (!isDraggingView) return; const dx = e.clientX - lastPt.x, dy = e.clientY - lastPt.y;
+  if (isCustomizing) player.group.rotation.y += dx * 0.01;
+  else if (isInGarage) { garagePreviewRotY += dx * 0.01; garagePreviewHolder.rotation.y = garagePreviewRotY; }
+  else if (cameraMode === 'first') { fpYaw -= dx * 0.0028; fpPitch = THREE.MathUtils.clamp(fpPitch - dy * 0.0025, -1.15, 1.15); }
+  lastPt = { x: e.clientX, y: e.clientY };
+});
+renderer.domElement.addEventListener('pointerup', (e) => {
+  isDraggingView = false; if (isCustomizing || isInGarage || Math.hypot(e.clientX - pDown.x, e.clientY - pDown.y) > 6) return;
+  ptr.x = (e.clientX / window.innerWidth) * 2 - 1; ptr.y = -(e.clientY / window.innerHeight) * 2 + 1; ray.setFromCamera(ptr, camera);
+
+  const activeNpcs = (currentWorld === 'plaza' ? plazaNpcs : currentWorld === 'club1' ? club1Npcs : club2Npcs).filter((n) => n.group.visible && !blockedUsers.has(n.name));
+  const npcHits = ray.intersectObjects(activeNpcs.map((n) => n.group), true);
+  if (npcHits.length > 0) {
+    const clicked = activeNpcs.find((n) => { let o = npcHits[0].object; while (o) { if (o === n.group) return true; o = o.parent; } return false; });
+    if (clicked) { openProfileModal(clicked); return; }
+  }
+
+  const hits = ray.intersectObjects(currentWorld === 'plaza' ? plazaWalkables : currentWorld === 'club1' ? club1Walkables : club2Walkables);
+  if (hits.length > 0) {
+    if (isSeated) toggleSeat(); const pt = hits[0].point;
+    pt.x = THREE.MathUtils.clamp(pt.x, currentWorld === 'plaza' ? -PLAZA_LIMIT : -34.2, currentWorld === 'plaza' ? PLAZA_LIMIT : 34.2);
+    pt.z = THREE.MathUtils.clamp(pt.z, currentWorld === 'plaza' ? -PLAZA_LIMIT : currentWorld === 'club1' ? -23.5 : -34.2, currentWorld === 'plaza' ? PLAZA_LIMIT : 34.2);
+    clickTarget = pt.clone(); targetRing.position.set(pt.x, pt.y + 0.04, pt.z); targetRing.material.opacity = 1; targetRing.scale.set(0.6, 0.6, 1);
+  }
+});
+
+document.getElementById('btn-enter').addEventListener('click', () => { clubAudio.init(); clubAudio.start(); clubAudio.setMuffle(true); document.getElementById('entry-overlay').classList.add('fade-out'); });
+document.getElementById('btn-snapshot').addEventListener('click', takeSnap);
+
+const openModal = (id) => document.getElementById(id).classList.remove('hidden'), closeModal = (id) => document.getElementById(id).classList.add('hidden');
+document.querySelectorAll('.close-btn[data-close]').forEach((b) => b.addEventListener('click', () => closeModal(b.dataset.close)));
+
+const shIn = document.getElementById('shoutout-input'); shIn.addEventListener('input', () => { document.getElementById('char-count').textContent = `${shIn.value.length} / 30`; });
+document.getElementById('btn-send-shoutout').addEventListener('click', () => { const m = shIn.value.trim(); if (!m) return; if (currentWorld === 'club1') updateLed1(m, myNickname); else if (currentWorld === 'club2') updateLed2(m, myNickname); clubAudio.playSfx(820, 1280, 0.16); shIn.value = ''; document.getElementById('char-count').textContent = '0 / 30'; closeModal('modal-shoutout'); });
+
+const clock = new THREE.Clock(), fpEuler = new THREE.Euler(0, 0, 0, 'YXZ');
+const FLASH_COLORS = ['rgba(255,46,147,0.34)', 'rgba(0,212,255,0.34)', 'rgba(170,255,0,0.30)', 'rgba(168,85,247,0.34)', 'rgba(255,209,102,0.32)'];
+
+function animAv(av, bt, el, bY, alB, seat, walk = false, onVeh = false) {
+  av.rig.rotation.set(0, 0, 0); av.rig.position.set(0, 0, 0); av.aura.visible = false;
+  if (onVeh) { av.group.position.y = bY; av.leftLeg.rotation.x = av.rightLeg.rotation.x = -1.1; av.leftArm.rotation.set(-0.95, 0, 0.15); av.rightArm.rotation.set(-0.95, 0, -0.15); return; }
+  if (!seat && av.action === 'backflip') { const c = (el * 1.45) % 1; av.group.position.y = bY + Math.sin(c * Math.PI) * 2.1; av.rig.rotation.x = -c * Math.PI * 2; av.leftArm.rotation.set(0, 0, 2.5); av.rightArm.rotation.set(0, 0, -2.5); av.leftLeg.rotation.x = av.rightLeg.rotation.x = -0.8; return; }
+  if (!seat && av.action === 'breakdance') { av.group.position.y = bY + 0.35; av.rig.rotation.z = Math.PI; av.rig.position.y = 2.0; av.rig.rotation.y = el * 9.5; av.leftLeg.rotation.z = 0.7; av.rightLeg.rotation.z = -0.7; av.leftArm.rotation.set(0, 0, 2.6); av.rightArm.rotation.set(0, 0, -2.6); return; }
+  if (!seat && av.action === 'levitate') { av.aura.visible = true; av.aura.rotation.z = el * 3; av.group.position.y = bY + 1.15 + Math.sin(el * 3.5) * 0.28; av.rig.rotation.y = el * 1.8; av.leftArm.rotation.set(0, 0, 1.3); av.rightArm.rotation.set(0, 0, -1.3); av.leftLeg.rotation.x = 0.25; av.rightLeg.rotation.x = -0.25; return; }
+
+  const b = alB && !seat ? Math.abs(Math.sin(bt + av.phaseOffset)) : 0; av.leftLeg.rotation.z = av.rightLeg.rotation.z = 0;
+  if (seat) av.leftLeg.rotation.x = av.rightLeg.rotation.x = -1.45;
+  else if (walk) { const w = Math.sin(bt * 3.5) * 0.65; av.leftLeg.rotation.x = w; av.rightLeg.rotation.x = -w; }
+  else { av.leftLeg.rotation.x = Math.sin(bt * 2 + av.phaseOffset) * 0.14; av.rightLeg.rotation.x = -av.leftLeg.rotation.x; }
+
+  const so = seat ? -0.35 : 0;
+  if (av.action === 'dance') { av.group.position.y = bY + so + b * 0.18; av.leftArm.rotation.z = 0.25 + Math.sin(bt * 2) * 0.35; av.rightArm.rotation.z = -0.25 - Math.sin(bt * 2) * 0.35; av.leftArm.rotation.x = walk ? -av.leftLeg.rotation.x * 0.7 : 0; av.rightArm.rotation.x = walk ? -av.rightLeg.rotation.x * 0.7 : 0; }
+  else if (av.action === 'handsup') { av.group.position.y = bY + so + b * 0.32; av.leftArm.rotation.z = 2.6 + Math.sin(bt * 2) * 0.22; av.rightArm.rotation.z = -2.6 - Math.sin(bt * 2) * 0.22; av.leftArm.rotation.x = av.rightArm.rotation.x = 0; }
+  else { av.group.position.y = bY + so + b * 0.08; av.leftArm.rotation.z = 0.18; av.rightArm.rotation.z = -2.4 + Math.sin(bt * 4) * 0.5; av.rightArm.rotation.x = 0; }
+}
+
+function animate() {
+  requestAnimationFrame(animate);
+  const dt = Math.min(clock.getDelta(), 0.05), el = clock.getElapsedTime();
+  const bpm = (currentWorld === 'club1' && currentZone === '2F') || currentWorld === 'club2' ? 96 : 128;
+  const bt = el * (bpm / 60) * Math.PI, bp = Math.pow(Math.abs(Math.sin(bt)), 3);
+
+  if (currentWorld === 'club1' || currentWorld === 'club2') {
+    const step = Math.floor(el * 6.5);
+    const strobe = Math.sin(el * 28) > 0.62;
+    const c1 = FLASH_COLORS[step % FLASH_COLORS.length];
+    const c2 = FLASH_COLORS[(step + 2) % FLASH_COLORS.length];
+    clubFlashOverlay.style.background = `radial-gradient(circle at ${50 + Math.sin(el * 3) * 25}% ${45 + Math.cos(el * 2.5) * 20}%, ${c1}, ${c2} 55%, rgba(255,255,255,0.12))`;
+    clubFlashOverlay.style.opacity = String(0.18 + bp * 0.42 + (strobe ? 0.22 : 0));
+
+    if (currentWorld === 'club1') {
+      speakers1.forEach((s) => { const sc = 1 + bp * 0.06; s.scale.set(sc, sc, sc); });
+      limeFlashLight1.intensity = 160 + bp * 260;
+      blueFlashLight1.intensity = 160 + (1 - bp) * 260;
+      djSpot1.intensity = 180 + (strobe ? 280 : bp * 180);
+      strobeLight1.intensity = strobe ? 340 : 0;
+      djLedBars1.forEach((bar, i) => { bar.scale.y = 0.5 + Math.abs(Math.sin(bt * 2 + i)) * 1.1; bar.material.color.setHex(step % 2 === 0 ? (i % 2 === 0 ? 0xaaff00 : 0xff2e93) : (i % 2 === 0 ? 0x00d4ff : 0xffffff)); });
+      scene.fog.color.setHex(strobe ? 0x261a38 : (step % 2 === 0 ? 0x162230 : 0x1e1830));
+    } else {
+      led2Cube.rotation.y += dt * 0.28;
+      goldLight2.intensity = 170 + bp * 260;
+      limeFlashLight2.intensity = 170 + (1 - bp) * 260;
+      strobeLight2.intensity = strobe ? 340 : 0;
+      scene.fog.color.setHex(strobe ? 0x282414 : (step % 2 === 0 ? 0x142622 : 0x1f1c2e));
+    }
+
+    flameTimer -= dt;
+    if (flameTimer <= 0) {
+      flameTimer = 0.08;
+      const flameCols = [0xff1e00, 0xff3b00, 0xff5e00];
+      const fCol = flameCols[Math.floor(Math.random() * flameCols.length)];
+      if (currentWorld === 'club1') {
+        [-7.5, -3.8, 3.8, 7.5].forEach((fx) => spawnParts(club1Group, new THREE.Vector3(fx, 1.6, -26.2), 2, fCol, 8.8, 1.4, 0.72, 0.26, -1.6));
+      } else {
+        [[-5.6, 0], [5.6, 0], [0, -5.6], [0, 5.6]].forEach(([fx, fz]) => spawnParts(club2Group, new THREE.Vector3(fx, 1.35, fz), 2, fCol, 8.4, 1.4, 0.72, 0.24, -1.6));
+      }
+    }
+  }
+
+  if (champagneShow) {
+    champagneShow.timer -= dt;
+    if (champagneShow.timer <= 0) {
+      clearChampagneShow(); showToast('🥂 샴페인 쇼가 종료되었습니다. 이제 다시 주류 주문이 가능합니다!');
+    } else {
+      const parent = champagneShow.club === 'club1' ? club1Group : club2Group, tbl = champagneShow.table, pkg = champagneShow.pkg;
+      champagneShow.girls.forEach((g) => {
+        if (g.delay > 0) { g.delay -= dt; animAv(g.av, bt, el, g.curY, true, false, false, false); return; }
+        const pos = g.av.group.position;
+        if (g.wpIdx < g.waypoints.length) {
+          const wp = g.waypoints[g.wpIdx], dx = wp.x - pos.x, dz = wp.z - pos.z, dist = Math.hypot(dx, dz);
+          if (dist > 0.35) { const step = Math.min(dist, 10.5 * dt); pos.x += (dx / dist) * step; pos.z += (dz / dist) * step; g.av.group.rotation.y = Math.atan2(dx, dz); g.curY = calcClubFloorY(champagneShow.club, pos.x, pos.z, g.curY); animAv(g.av, bt, el, g.curY, true, false, true, false); }
+          else { g.wpIdx++; g.curY = calcClubFloorY(champagneShow.club, pos.x, pos.z, g.curY); animAv(g.av, bt, el, g.curY, true, false, true, false); }
+        } else { g.curY = tbl.y; g.av.group.lookAt(tbl.x, tbl.y, tbl.z); animAv(g.av, bt, el, g.curY, true, false, false, false); }
+        if (Math.random() < 0.35 * pkg.intensity) spawnParts(parent, new THREE.Vector3(pos.x, g.curY + 2.1, pos.z), 2, pkg.sparkCol, 3.8, 1.6, 0.55, 0.08);
+      });
+      if (Math.random() < 0.55 * pkg.intensity) spawnParts(parent, new THREE.Vector3(tbl.x, tbl.y + 1.4, tbl.z), Math.ceil(5 * pkg.intensity), Math.random() > 0.4 ? pkg.sparkCol : 0xffd166, 8.5 * pkg.intensity + 2.5, 3.5, 1.0, 0.11);
+    }
+  }
+
+  for (let i = parts.length - 1; i >= 0; i--) { const p = parts[i]; p.life -= dt; if (p.life <= 0) { p.parent.remove(p.mesh); parts.splice(i, 1); continue; } p.vel.y -= p.g * dt; p.mesh.position.addScaledVector(p.vel, dt); p.mesh.material.opacity = (p.life / p.maxLife) * 0.9; }
+
+  const inStudio = isCustomizing || isInGarage;
+  let walk = false;
+  if (!inStudio) {
+    const spd = (ridingVeh ? ridingVeh.speed : currentWorld === 'plaza' ? 15.5 : 10.2) * dt, md = new THREE.Vector3();
+    if (keys['KeyW'] || keys['ArrowUp']) md.z -= 1; if (keys['KeyS'] || keys['ArrowDown']) md.z += 1;
+    if (keys['KeyA'] || keys['ArrowLeft']) md.x -= 1; if (keys['KeyD'] || keys['ArrowRight']) md.x += 1;
+    if (md.lengthSq() > 0) {
+      walk = true; if (isSeated) toggleSeat(); clickTarget = null;
+      const ra = cameraMode === 'first' ? fpYaw : Math.atan2(camera.position.x - controls.target.x, camera.position.z - controls.target.z);
+      md.normalize().applyAxisAngle(new THREE.Vector3(0, 1, 0), ra);
+      player.group.position.x = THREE.MathUtils.clamp(player.group.position.x + md.x * spd, currentWorld === 'plaza' ? -PLAZA_LIMIT : -34.2, currentWorld === 'plaza' ? PLAZA_LIMIT : 34.2);
+      player.group.position.z = THREE.MathUtils.clamp(player.group.position.z + md.z * spd, currentWorld === 'plaza' ? -PLAZA_LIMIT : currentWorld === 'club1' ? -23.5 : -34.2, currentWorld === 'plaza' ? PLAZA_LIMIT : 34.2);
+      player.group.rotation.y = Math.atan2(md.x, md.z);
+    } else if (clickTarget && !isSeated) {
+      const dx = clickTarget.x - player.group.position.x, dz = clickTarget.z - player.group.position.z, dist = Math.hypot(dx, dz);
+      if (dist > 0.25) { walk = true; player.group.position.x += (dx / dist) * spd; player.group.position.z += (dz / dist) * spd; player.group.rotation.y = Math.atan2(dx, dz); }
+      else clickTarget = null;
+    }
+    if (ridingVeh) {
+      ridingVeh.group.position.set(player.group.position.x, 0, player.group.position.z); ridingVeh.group.rotation.y = player.group.rotation.y;
+      if (walk) ridingVeh.wheels.forEach((w) => (w.rotation.x += dt * 16));
+      if (hasPassenger && ridingVeh.passOff) {
+        const pOff = ridingVeh.passOff.clone().applyAxisAngle(new THREE.Vector3(0, 1, 0), ridingVeh.group.rotation.y);
+        passengerBuddy.group.position.set(ridingVeh.group.position.x + pOff.x, ridingVeh.passOff.y, ridingVeh.group.position.z + pOff.z);
+        passengerBuddy.group.rotation.y = ridingVeh.group.rotation.y;
+        animAv(passengerBuddy, bt, el, ridingVeh.passOff.y, false, false, false, true);
+      }
+    }
+  }
+
+  const gY = getFloorY(player.group.position.x, player.group.position.z, playerY);
+  if (!grounded || playerY > gY + 0.05) { velY -= GRAV * dt; playerY += velY * dt; if (playerY <= gY) { playerY = gY; velY = 0; grounded = true; } }
+  else { playerY = gY; velY = 0; grounded = true; }
+
+  if (currentWorld === 'club1' || currentWorld === 'club2') {
+    const nz = playerY >= FLOOR2_Y - 0.6 ? '2F' : '1F';
+    if (nz !== currentZone) currentZone = nz;
+    updateFloor2Transparency(dt);
+  }
+
+  activeInter = null; nearbyProfileNpc = null; interactPrompt.classList.remove('vip-btn');
+  if (!inStudio) {
+    const px = player.group.position.x, pz = player.group.position.z;
+    const activeNpcs = (currentWorld === 'plaza' ? plazaNpcs : currentWorld === 'club1' ? club1Npcs : club2Npcs).filter((n) => n.group.visible && !blockedUsers.has(n.name));
+    let minNpcD = 6.5;
+    for (const n of activeNpcs) { const d = Math.hypot(n.group.position.x - px, n.group.position.z - pz); if (d < minNpcD) { minNpcD = d; nearbyProfileNpc = n; } }
+
+    if (ridingVeh) {
+      const pHint = ridingVeh.twoSeater ? ` · <kbd>G</kbd> 동승자 ${hasPassenger ? '내리기' : '태우기'}` : '';
+      interactText.innerHTML = `<kbd>E</kbd> <strong>${ridingVeh.name}</strong> 내리기${pHint}`; interactPrompt.classList.remove('hidden');
+    } else if (isSeated) {
+      const qHint = (sessionOccupiedTable && curSeat === sessionOccupiedTable) ? ' · <kbd>Q</kbd> 주류 주문하기' : '';
+      interactText.innerHTML = `<kbd>E</kbd> 또는 <kbd>Space</kbd> 자리에서 일어나기${qHint}`; interactPrompt.classList.remove('hidden');
+    } else {
+      if (currentWorld === 'plaza') {
+        if (Math.hypot(px + 61, pz + 22.5) < 10.5) activeInter = { type: 'open_garage', label: '<kbd>E</kbd> 🏎️ <strong>VIP GARAGE</strong> 차고 입장하기' };
+        else if (Math.hypot(px + 36, pz + 21.5) < 10.5) activeInter = { type: 'enter_club1', label: '<kbd>E</kbd> <strong>CLUB PULSE</strong> 입장하기' };
+        else if (Math.hypot(px, pz + 22.5) < 10.5) activeInter = { type: 'open_shop', label: '<kbd>E</kbd> <strong>STYLE BOUTIQUE</strong> 입장하기' };
+        else if (Math.hypot(px - 36, pz + 21.5) < 10.5) activeInter = { type: 'enter_club2', label: '<kbd>E</kbd> <strong>CLUB NOIR</strong> 입장하기' };
+        else {
+          for (const v of plazaVehicles) if (Math.hypot(v.group.position.x - px, v.group.position.z - pz) < 4.2) { activeInter = { type: 'veh', target: v, label: `<kbd>E</kbd> <strong>${v.name}</strong> 타기` }; break; }
+          if (!activeInter) for (const bn of plazaBenches) if (Math.hypot(bn.x - px, bn.z - pz) < 3.8) { activeInter = { type: 'seat', target: bn, label: `<kbd>E</kbd> <strong>${bn.name}</strong>에 앉기` }; break; }
+        }
+      } else {
+        const ex = currentWorld === 'club1' ? -11 : 0;
+        if (playerY < 1.5 && Math.hypot(px - ex, pz - 33) < 7) activeInter = { type: 'exit_club', label: '<kbd>E</kbd> <strong>EXIT</strong> 광장으로 나가기' };
+        else {
+          for (const t of (currentWorld === 'club1' ? club1Tables : club2Tables)) {
+            if (Math.abs(t.y - playerY) < 1.5 && Math.hypot(t.x - px, t.z - pz) < 5.5) {
+              if (sessionOccupiedTable === t) {
+                activeInter = { type: 'seat', target: t, label: `<kbd>E</kbd> 👑 <strong>${t.name}</strong> 앉기 · <kbd>Q</kbd> 주류 주문하기` };
+              } else {
+                activeInter = { type: 'buy_table', target: t, label: `<kbd>E</kbd> 🍾 <strong>${t.name}</strong> 테이블 잡기 · 주류 주문하기` };
+                interactPrompt.classList.add('vip-btn');
+              }
+              break;
+            }
+          }
+        }
+      }
+      if (!activeInter && nearbyProfileNpc) activeInter = { type: 'profile', target: nearbyProfileNpc, label: `<kbd>R</kbd> 💌 <strong>${nearbyProfileNpc.name}</strong> 프로필 보기` };
+      if (activeInter) { interactText.innerHTML = activeInter.label; interactPrompt.classList.remove('hidden'); }
+      else interactPrompt.classList.add('hidden');
+    }
+  }
+
+  if (!inStudio) {
+    if (cameraMode === 'first') {
+      camera.position.set(player.group.position.x, playerY + (isSeated ? 1.55 : 1.98), player.group.position.z);
+      fpEuler.set(fpPitch, fpYaw, 0, 'YXZ'); camera.quaternion.setFromEuler(fpEuler);
+      const sw = walk ? Math.sin(bt * 3.5) * 0.08 : Math.sin(bt * 2) * 0.045, rs = player.action === 'handsup' ? 0.22 : 0;
+      fpLeftArm.position.y = -0.36 + rs + sw; fpRightArm.position.y = -0.36 + rs - sw;
+      fpLeftArm.rotation.z = sw * 1.4; fpRightArm.rotation.z = -sw * 1.4;
+    } else {
+      const tx = player.group.position.x, tz = player.group.position.z, ty = playerY + 1.5;
+      const sx = tx - controls.target.x, sz = tz - controls.target.z, sy = (ty - controls.target.y) * Math.min(1, dt * 10);
+      controls.target.set(tx, controls.target.y + sy, tz);
+      camera.position.x += sx; camera.position.z += sz; camera.position.y += sy;
+      controls.update();
+      applyCameraDistanceAndBounds();
+    }
+  } else if (isInGarage && !isDraggingView) {
+    garagePreviewRotY += dt * 0.25;
+    garagePreviewHolder.rotation.y = garagePreviewRotY;
+  }
+
+  if (targetRing.material.opacity > 0) { targetRing.material.opacity = Math.max(0, targetRing.material.opacity - dt * 1.8); targetRing.scale.addScalar(dt * 1.4); }
+  if (!isInGarage) animAv(player, bt, el, playerY, grounded, isSeated, walk, !!ridingVeh);
+  if (!inStudio) (currentWorld === 'plaza' ? plazaNpcs : currentWorld === 'club1' ? club1Npcs : club2Npcs).forEach((n) => { if (n.group.visible) animAv(n, bt, el, n.baseY, true, false, false, false); });
+
+  renderer.render(scene, camera);
+}
+
+animate();
+window.addEventListener('resize', () => {
+  renderer.setPixelRatio(Math.min(window.devicePixelRatio || 1, 1.5));
+  camera.aspect = window.innerWidth / window.innerHeight;
+  camera.updateProjectionMatrix();
+  renderer.setSize(window.innerWidth, window.innerHeight);
+  if (isCustomizing) applySplitCenterCam(false);
+  else if (isInGarage) applySplitCenterCam(true);
+});
+// === PART 4 끝 ===

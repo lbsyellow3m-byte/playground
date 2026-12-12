@@ -1,0 +1,1087 @@
+/* =========================================================
+   MOBILE-ONLY STYLESHEET (COMPLETELY SEPARATED FROM PC CSS)
+   PC layout above 960px width AND 540px height is untouched.
+   ========================================================= */
+
+/* Guide sections: PC sees PC keyboard guide, Mobile sees Mobile touch guide */
+.guide-mobile-only {
+  display: none;
+}
+
+/* Mobile-only Top Buttons (Hidden on Desktop) */
+.mobile-only-btn {
+  display: none;
+  position: relative;
+}
+
+/* Mobile Nested Drill-Down Menu Modal */
+.mobile-menu-card {
+  width: min(440px, 92vw);
+  max-height: min(86dvh, 460px);
+  display: flex;
+  flex-direction: column;
+  padding: 14px 16px;
+  gap: 10px;
+  overflow: hidden;
+}
+
+.mmenu-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 10px;
+  flex-shrink: 0;
+}
+
+.mmenu-head-left {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  min-width: 0;
+}
+
+.mmenu-head-left h3 {
+  font-size: 16px;
+  font-weight: 900;
+  color: var(--ink-main);
+  margin: 0;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+.mmenu-back-btn {
+  padding: 6px 11px;
+  border-radius: 10px;
+  border: 2px solid #e2cbb0;
+  background: #fff7e6;
+  color: var(--ink-main);
+  font-size: 12px;
+  font-weight: 800;
+  cursor: pointer;
+  flex-shrink: 0;
+}
+
+.mmenu-back-btn:active {
+  transform: scale(0.96);
+}
+
+.mmenu-status-bar {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px;
+  flex-shrink: 0;
+}
+
+.mmenu-stat-chip {
+  padding: 4px 9px;
+  border-radius: 9px;
+  background: #fff6de;
+  border: 1.5px solid #f0d69b;
+  font-size: 11px;
+  font-weight: 800;
+  color: var(--ink-sub);
+}
+
+.mmenu-stat-chip.coin {
+  background: #fff3c4;
+  border-color: #f59e0b;
+  color: #92400e;
+}
+
+.mmenu-list {
+  display: flex;
+  flex-direction: column;
+  gap: 7px;
+  overflow-y: auto;
+  padding-right: 2px;
+  -webkit-overflow-scrolling: touch;
+}
+
+.mmenu-item-btn {
+  width: 100%;
+  min-height: 46px;
+  padding: 9px 13px;
+  border-radius: 13px;
+  border: 2px solid #ecd9bc;
+  background: #ffffff;
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 10px;
+  text-align: left;
+  cursor: pointer;
+  transition: background 0.12s ease, transform 0.1s ease;
+}
+
+.mmenu-item-btn:active {
+  background: #fff7e2;
+  transform: scale(0.99);
+}
+
+.mmenu-item-text {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+  min-width: 0;
+}
+
+.mmenu-item-title {
+  font-size: 13.5px;
+  font-weight: 900;
+  color: var(--ink-main);
+}
+
+.mmenu-item-sub {
+  font-size: 11px;
+  font-weight: 700;
+  color: #7c624b;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+.mmenu-item-right {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  flex-shrink: 0;
+}
+
+.mmenu-badge {
+  padding: 3px 8px;
+  border-radius: 999px;
+  font-size: 11px;
+  font-weight: 900;
+}
+
+.mmenu-badge.alert {
+  background: #ef4444;
+  color: #ffffff;
+}
+
+.mmenu-badge.active {
+  background: #00b865;
+  color: #ffffff;
+}
+
+.mmenu-badge.muted {
+  background: #f1e6d2;
+  color: #5c4532;
+}
+
+.mmenu-chev {
+  font-size: 15px;
+  font-weight: 900;
+  color: #b08d69;
+}
+
+/* Mobile Circular Virtual Joystick (Hidden on PC, NO jump button on mobile) */
+.mobile-touch-controls {
+  display: none;
+  position: fixed;
+  bottom: max(12px, env(safe-area-inset-bottom));
+  z-index: 26;
+  align-items: center;
+  pointer-events: none;
+  touch-action: none;
+}
+
+.mobile-touch-controls.mode-hidden,
+.mobile-touch-controls.kbd-hidden {
+  display: none !important;
+}
+
+.mobile-touch-controls.side-right {
+  right: max(14px, env(safe-area-inset-right));
+  left: auto;
+}
+
+.mobile-touch-controls.side-left {
+  left: max(14px, env(safe-area-inset-left));
+  right: auto;
+}
+
+.mobile-joystick-zone {
+  width: 110px;
+  height: 110px;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  pointer-events: auto;
+  touch-action: none;
+  cursor: pointer;
+}
+
+.joystick-ring {
+  position: relative;
+  width: 104px;
+  height: 104px;
+  border-radius: 50%;
+  background: rgba(15, 23, 42, 0.28);
+  border: 2.5px solid rgba(255, 255, 255, 0.72);
+  box-shadow: 0 6px 16px rgba(15, 23, 42, 0.25), inset 0 0 0 2px rgba(255, 255, 255, 0.14);
+  display: flex;
+  align-items: center;
+  justify-content: center;
+}
+
+.mobile-joystick-zone.active .joystick-ring {
+  background: rgba(15, 23, 42, 0.38);
+  border-color: rgba(255, 226, 122, 0.92);
+}
+
+.joy-tick {
+  position: absolute;
+  width: 6px;
+  height: 6px;
+  border-radius: 50%;
+  background: rgba(255, 255, 255, 0.55);
+  pointer-events: none;
+}
+
+.joy-tick.up {
+  top: 8px;
+  left: 50%;
+  transform: translateX(-50%);
+}
+
+.joy-tick.down {
+  bottom: 8px;
+  left: 50%;
+  transform: translateX(-50%);
+}
+
+.joy-tick.left {
+  left: 8px;
+  top: 50%;
+  transform: translateY(-50%);
+}
+
+.joy-tick.right {
+  right: 8px;
+  top: 50%;
+  transform: translateY(-50%);
+}
+
+.joystick-knob {
+  width: 44px;
+  height: 44px;
+  border-radius: 50%;
+  background: linear-gradient(145deg, #ffffff 0%, #ffe9b8 100%);
+  border: 3px solid #ffffff;
+  box-shadow: 0 4px 10px rgba(15, 23, 42, 0.34);
+  transform: translate3d(0px, 0px, 0px);
+  will-change: transform;
+  pointer-events: none;
+}
+
+.mobile-joystick-zone.active .joystick-knob {
+  background: linear-gradient(145deg, #fff6d6 0%, #ffca28 100%);
+}
+
+/* =====================================================
+   MOBILE LANDSCAPE & COMPACT TOUCH VIEWPORT OVERHAUL
+   Applies ONLY when viewport <= 960px wide OR <= 540px tall
+   ===================================================== */
+@media (max-width: 960px), (max-height: 540px) {
+  html,
+  body,
+  #root,
+  .village-root {
+    height: 100dvh;
+  }
+
+  /* Guide switch: hide PC keyboard section, show Mobile touch guide */
+  .guide-pc-only {
+    display: none !important;
+  }
+
+  .guide-mobile-only {
+    display: block;
+  }
+
+  /* 1. Ultra-compact single-row Mobile Top Bar (<= 42px tall) */
+  .hud-top {
+    padding: 6px max(10px, env(safe-area-inset-right)) 4px max(10px, env(safe-area-inset-left));
+    gap: 6px;
+    flex-wrap: nowrap;
+    align-items: center;
+  }
+
+  .hud-left {
+    gap: 6px;
+    flex-wrap: nowrap;
+    min-width: 0;
+  }
+
+  .hud-right {
+    gap: 6px;
+    flex-wrap: nowrap;
+    flex-shrink: 0;
+  }
+
+  /* Hide desktop-only top controls (all accessible inside Nested Mobile Menu) */
+  .status-group-chip,
+  #my-uid-badge,
+  #btn-login,
+  #btn-auth,
+  #btn-open-customizer,
+  #btn-open-garage,
+  .hud-menu-wrap,
+  #btn-guide,
+  #coin-voucher-badge,
+  #coin-plus-badge {
+    display: none !important;
+  }
+
+  /* Show compact Mobile Chat + Mobile Menu buttons */
+  .mobile-only-btn {
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    padding: 5px 12px;
+    min-height: 30px;
+    font-size: 12px;
+    font-weight: 900;
+    border-radius: 11px;
+    border-width: 2px;
+    box-shadow: 0 3px 0 rgba(42, 29, 19, 0.2);
+  }
+
+  .mobile-chat-btn {
+    background: #ffffff;
+    color: var(--ink-main);
+    border-color: #d6c2a5;
+  }
+
+  .mobile-menu-btn {
+    background: var(--pop-green);
+    color: #ffffff;
+    border-color: #ffffff;
+  }
+
+  .hud-chip.brand-chip,
+  .hud-chip.coin-wallet-chip {
+    padding: 4px 9px;
+    min-height: 30px;
+    font-size: 11.5px;
+    border-width: 2px;
+    gap: 5px;
+    box-shadow: 0 3px 0 rgba(42, 29, 19, 0.2);
+  }
+
+  .hud-chip.brand-chip strong {
+    font-size: 11.5px;
+  }
+
+  .village-switch-tag {
+    font-size: 9.5px;
+    padding: 1px 5px;
+  }
+
+  .coin-icon {
+    width: 16px;
+    height: 16px;
+    font-size: 9.5px;
+  }
+
+  /* 2. Hide bottom desktop action dock on mobile (inside Nested Mobile Menu) */
+  .action-dock {
+    display: none !important;
+  }
+
+  /* 3. Show Virtual Circular Joystick */
+  .mobile-touch-controls {
+    display: flex;
+  }
+
+  /* 4. Global Chat: Hidden by default; compact floating sheet when opened */
+  .global-chat {
+    display: none;
+    top: 42px;
+    left: max(10px, env(safe-area-inset-left));
+    bottom: auto;
+    width: min(265px, 46vw);
+    max-height: calc(100dvh - 54px);
+    border-radius: 14px;
+    border-width: 2px;
+    z-index: 35;
+  }
+
+  .global-chat.mobile-chat-open {
+    display: flex;
+  }
+
+  .global-chat .chat-header {
+    padding: 6px 10px;
+    font-size: 11.5px;
+  }
+
+  .global-chat .chat-messages {
+    height: min(132px, 32dvh);
+    padding: 6px 8px;
+    font-size: 11px;
+  }
+
+  .global-chat .chat-form {
+    padding: 5px 6px;
+    gap: 5px;
+  }
+
+  .global-chat .chat-form input {
+    padding: 5px 8px;
+    font-size: 11.5px;
+  }
+
+  .global-chat .chat-form button {
+    padding: 5px 9px;
+    font-size: 11.5px;
+  }
+
+  /* 5. Compact bottom-center touch prompts (never collide with joystick) */
+  .prompt-stack {
+    bottom: 10px;
+    gap: 5px;
+    max-width: 50vw;
+  }
+
+  .interact-prompt,
+  .profile-prompt,
+  .ride-prompt,
+  .vip-shout-btn,
+  .vip-order-prompt {
+    padding: 6px 13px;
+    font-size: 11.5px;
+    border-width: 2px;
+    border-radius: 16px;
+    box-shadow: 0 3px 0 rgba(0, 0, 0, 0.24);
+    white-space: nowrap;
+    overflow: hidden;
+    text-overflow: ellipsis;
+    max-width: 100%;
+  }
+
+  /* 6. Real-time Popups & Banners scaled for Mobile Landscape */
+  .toast-msg {
+    top: 44px;
+    padding: 6px 12px;
+    font-size: 11.5px;
+    max-width: 82vw;
+    border-radius: 14px;
+  }
+
+  /* 1:1 대화 신청 수신 카드 (compact mobile card) */
+  .dm-request-card {
+    top: 44px;
+    right: max(10px, env(safe-area-inset-right));
+    width: min(252px, 64vw);
+    padding: 9px 11px;
+    border-width: 2px;
+    border-radius: 15px;
+    box-shadow: 0 4px 0 var(--pop-pink-dark), 0 8px 18px rgba(0, 0, 0, 0.24);
+  }
+
+  .dm-req-info {
+    font-size: 11.5px;
+    margin-bottom: 7px;
+  }
+
+  .dm-req-meta {
+    font-size: 10.5px;
+    margin-top: 2px;
+  }
+
+  .dm-req-actions {
+    gap: 5px;
+  }
+
+  .dm-request-card .mini-btn {
+    padding: 6px 6px;
+    border-radius: 10px;
+    font-size: 11px;
+  }
+
+  /* 실시간 친구 요청 알림 배너 & 뺨/팔씨름 초대 배너 */
+  .friend-req-banner,
+  .slap-invite-banner {
+    top: 44px;
+    width: min(420px, 88vw);
+    padding: 7px 11px;
+    gap: 8px;
+    border-width: 2px;
+    border-radius: 14px;
+    flex-wrap: wrap;
+  }
+
+  .friend-req-banner-tag,
+  .slap-invite-banner-info span {
+    font-size: 10px;
+    padding: 1px 6px;
+  }
+
+  .friend-req-banner-info strong,
+  .slap-invite-banner-info strong {
+    font-size: 11.5px;
+  }
+
+  .friend-req-banner-btns,
+  .slap-invite-banner-btns {
+    gap: 5px;
+  }
+
+  .slap-banner-btn {
+    padding: 5px 9px;
+    font-size: 11px;
+    border-radius: 9px;
+  }
+
+  /* 25분 잠수(AFK) 경고 배너 */
+  .afk-warning-banner {
+    top: 44px;
+    padding: 6px 12px;
+    gap: 8px;
+    font-size: 11.5px;
+    border-radius: 14px;
+    max-width: 90vw;
+  }
+
+  .afk-stay-btn {
+    padding: 5px 10px;
+    font-size: 11px;
+    border-radius: 10px;
+  }
+
+  /* 7. 1:1 DM 채팅창 (compact header + mobile sizing) */
+  .dm-panel {
+    right: max(10px, env(safe-area-inset-right));
+    bottom: 10px;
+    width: min(300px, 58vw);
+    max-height: calc(100dvh - 52px);
+    border-radius: 16px;
+    border-width: 2px;
+    z-index: 42;
+  }
+
+  .dm-header {
+    padding: 7px 9px;
+    gap: 6px;
+    flex-wrap: wrap;
+  }
+
+  .dm-header strong {
+    font-size: 12.5px;
+  }
+
+  .dm-partner-meta {
+    font-size: 10px;
+  }
+
+  .dm-head-actions {
+    gap: 4px;
+  }
+
+  .dm-head-btn {
+    padding: 4px 7px;
+    font-size: 10.5px;
+    border-radius: 8px;
+  }
+
+  .dm-messages {
+    height: min(130px, 32dvh);
+    padding: 6px 8px;
+    font-size: 11.5px;
+  }
+
+  .dm-form {
+    padding: 6px;
+    gap: 5px;
+  }
+
+  .dm-form input {
+    padding: 6px 9px;
+    font-size: 11.5px;
+  }
+
+  .dm-form button {
+    padding: 6px 10px;
+    font-size: 11.5px;
+  }
+
+  /* 8. Modals & Entry Overlay — Mobile Landscape Proportions */
+  .modal-backdrop {
+    padding: 8px;
+  }
+
+  .modal-card {
+    max-height: 90dvh;
+    max-width: 94vw;
+    overflow-y: auto;
+    padding: 12px 14px;
+    border-radius: 18px;
+    border-width: 2.5px;
+  }
+
+  .modal-card h3 {
+    font-size: 15px;
+  }
+
+  .modal-sub {
+    font-size: 11.5px;
+    margin-bottom: 8px;
+  }
+
+  .modal-top-close-btn {
+    padding: 5px 10px;
+    font-size: 11.5px;
+    border-radius: 9px;
+  }
+
+  .wide-modal,
+  .ranking-modal,
+  .guide-modal,
+  .slap-lobby-modal,
+  .fish-exchange-modal,
+  .coin-shop-modal {
+    width: min(640px, 94vw);
+  }
+
+  .list-scroll {
+    max-height: min(175px, 44dvh);
+  }
+
+  .friend-req-scroll {
+    max-height: min(110px, 28dvh);
+  }
+
+  .guide-scroll {
+    max-height: min(240px, 60dvh);
+  }
+
+  /* 프로필 보기 모달 (compact landscape layout) */
+  .profile-card {
+    width: min(460px, 92vw);
+    padding: 12px 14px;
+  }
+
+  .prof-meta {
+    font-size: 11.5px;
+    margin-bottom: 6px;
+  }
+
+  .prof-oneliner-box {
+    padding: 7px 10px;
+    margin-bottom: 7px;
+    font-size: 11.5px;
+  }
+
+  .prof-photos {
+    gap: 6px;
+    margin-bottom: 7px;
+  }
+
+  .prof-photos img {
+    height: 76px;
+  }
+
+  .prof-box {
+    padding: 8px 10px;
+    gap: 4px;
+    font-size: 11.5px;
+    margin-bottom: 8px;
+  }
+
+  .profile-card .modal-actions.wrap-actions {
+    display: grid;
+    grid-template-columns: repeat(4, minmax(0, 1fr));
+    gap: 6px;
+  }
+
+  .profile-card .modal-actions button {
+    padding: 7px 6px;
+    font-size: 11.5px;
+    border-radius: 10px;
+  }
+
+  /* 사진 확대 라이트박스 (fits short landscape height) */
+  .lightbox-card {
+    padding: 10px;
+    max-width: 88vw;
+    max-height: 88dvh;
+  }
+
+  .photo-lightbox-img {
+    max-height: 70dvh;
+    max-width: 82vw;
+    object-fit: contain;
+  }
+
+  /* 입장 오버레이 (compact mobile landscape fit) */
+  #entry-overlay {
+    padding: 8px;
+  }
+
+  .entry-card {
+    width: min(580px, 94vw);
+    max-height: 92dvh;
+    overflow-y: auto;
+    padding: 13px 16px;
+    border-radius: 20px;
+  }
+
+  .entry-badge {
+    font-size: 10px;
+    padding: 3px 10px;
+    margin-bottom: 4px;
+  }
+
+  .entry-card h1 {
+    font-size: 20px;
+    margin-bottom: 3px;
+  }
+
+  .entry-card p {
+    font-size: 11.5px;
+    margin-bottom: 6px;
+    line-height: 1.35;
+  }
+
+  .entry-capacity-pill {
+    font-size: 11px;
+    padding: 4px 10px;
+    margin-bottom: 8px;
+  }
+
+  .entry-section-card {
+    padding: 10px 12px;
+  }
+
+  .entry-sec-title {
+    font-size: 12px;
+  }
+
+  .entry-sec-desc {
+    font-size: 10.5px;
+    margin-bottom: 7px;
+  }
+
+  .entry-card .primary-btn,
+  .entry-card .secondary-btn {
+    padding: 8px 12px;
+    font-size: 12px;
+  }
+
+  .entry-divider {
+    margin: 5px 0;
+  }
+
+  .ranking-grid-3 {
+    grid-template-columns: 1fr;
+  }
+
+  .coin-pack-grid {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+    gap: 8px;
+  }
+
+  /* 9. Studio Panels (Style Shop & VIP Garage) */
+  .studio-panel {
+    top: 0;
+    right: 0;
+    left: auto;
+    width: min(350px, 52vw);
+    min-width: 0;
+    max-width: none;
+    height: 100dvh;
+    border-left: 3px solid var(--pop-orange);
+    border-top: none;
+  }
+
+  .studio-head {
+    padding: 8px 12px;
+  }
+
+  .studio-head h2 {
+    font-size: 15px;
+  }
+
+  .studio-head p {
+    font-size: 10.5px;
+  }
+
+  .studio-scroll {
+    padding: 10px 12px;
+  }
+
+  .studio-foot {
+    padding: 8px 12px;
+  }
+
+  /* 10. MINIGAME HUDs — Exact class names, ultra-compact for 360px-420px landscape height */
+
+  /* 10A. 호수 낚시 HUD */
+  .fishing-hud {
+    padding: 42px 10px 8px;
+  }
+
+  .fishing-top-bar {
+    width: min(560px, 94vw);
+    padding: 5px 10px;
+    gap: 8px;
+    border-width: 2px;
+    border-radius: 14px;
+    box-shadow: 0 3px 0 #0284c7, 0 6px 14px rgba(0, 0, 0, 0.22);
+  }
+
+  .fishing-top-meta {
+    gap: 5px;
+    font-size: 11px;
+  }
+
+  .fishing-top-meta strong {
+    font-size: 13px;
+  }
+
+  .fishing-mini-btn {
+    padding: 4px 9px;
+    border-radius: 10px;
+    font-size: 11px;
+  }
+
+  .fishing-callout {
+    padding: 7px 16px;
+    border-radius: 16px;
+    border-width: 2px;
+    font-size: 15px;
+  }
+
+  .fishing-bottom-dock {
+    width: min(440px, 88vw);
+    padding: 8px 11px;
+    gap: 6px;
+    border-width: 2px;
+    border-radius: 16px;
+    box-shadow: 0 4px 0 #0284c7, 0 8px 18px rgba(0, 0, 0, 0.24);
+  }
+
+  .fishing-battle-box {
+    padding: 6px 9px;
+    gap: 4px;
+    border-radius: 11px;
+  }
+
+  .fishing-battle-head {
+    font-size: 11.5px;
+  }
+
+  .fishing-progress-track {
+    height: 13px;
+  }
+
+  .fishing-battle-tip {
+    font-size: 10.5px;
+  }
+
+  .fishing-action-btn {
+    padding: 9px 14px;
+    border-radius: 13px;
+    font-size: 13.5px;
+    touch-action: manipulation;
+  }
+
+  .fishing-sub-hint {
+    font-size: 10px;
+  }
+
+  /* 10B. 팔씨름 HUD */
+  .arm-match-hud {
+    padding: 42px 10px 8px;
+  }
+
+  .arm-hud-top-stack {
+    width: min(500px, 92vw);
+    gap: 4px;
+  }
+
+  .arm-top-board {
+    padding: 5px 8px;
+    gap: 6px;
+    border-width: 2px;
+    border-radius: 12px;
+  }
+
+  .arm-fighter-pill {
+    padding: 3px 7px;
+    border-radius: 8px;
+  }
+
+  .arm-fighter-pill strong {
+    font-size: 11.5px;
+  }
+
+  .arm-fighter-pill span {
+    font-size: 9.5px;
+  }
+
+  .arm-timer-label {
+    font-size: 13px;
+  }
+
+  .arm-status-label {
+    font-size: 9.5px;
+  }
+
+  .arm-balance-wrap {
+    width: min(420px, 86vw);
+    padding: 4px 9px 5px;
+    border-radius: 10px;
+  }
+
+  .arm-balance-labels {
+    font-size: 9.5px;
+    margin-bottom: 3px;
+  }
+
+  .arm-balance-track {
+    height: 12px;
+  }
+
+  .arm-callout {
+    padding: 6px 14px;
+    font-size: 15px;
+    border-radius: 14px;
+  }
+
+  .arm-controls-dock {
+    width: min(440px, 88vw);
+    padding: 7px 10px;
+    gap: 5px;
+    border-radius: 14px;
+  }
+
+  .arm-fever-head {
+    font-size: 10.5px;
+  }
+
+  .arm-fever-track {
+    height: 8px;
+  }
+
+  .arm-tap-btn,
+  .arm-burst-btn {
+    padding: 9px 10px;
+    border-radius: 11px;
+    font-size: 13px;
+    touch-action: manipulation;
+  }
+
+  /* 10C. 뺨 때리기 HUD */
+  .slap-match-hud {
+    padding: 42px 10px 8px;
+  }
+
+  .slap-scoreboard {
+    width: min(560px, 94vw);
+    padding: 6px 10px;
+    gap: 8px;
+    border-radius: 13px;
+  }
+
+  .slap-fighter-card {
+    gap: 4px;
+  }
+
+  .slap-fighter-top {
+    font-size: 11px;
+  }
+
+  .slap-hp-track {
+    height: 10px;
+  }
+
+  .slap-center-badge {
+    min-width: 104px;
+    gap: 2px;
+  }
+
+  .slap-round-label {
+    font-size: 11px;
+  }
+
+  .slap-turn-status {
+    font-size: 10px;
+  }
+
+  .slap-exit-btn {
+    padding: 2px 7px;
+    font-size: 10px;
+  }
+
+  .slap-impact-callout {
+    padding: 6px 16px;
+    font-size: 18px;
+    border-width: 2px;
+    border-radius: 12px;
+  }
+
+  .slap-impact-callout.ko {
+    font-size: 22px;
+  }
+
+  .slap-crowd-cheer {
+    padding: 4px 12px;
+    font-size: 11px;
+  }
+
+  .slap-gauge-box {
+    width: min(440px, 88vw);
+    padding: 8px 12px;
+    gap: 6px;
+    border-radius: 14px;
+  }
+
+  .slap-gauge-header {
+    font-size: 10.5px;
+  }
+
+  .slap-gauge-track {
+    height: 20px;
+    border-radius: 10px;
+  }
+
+  .slap-strike-btn {
+    padding: 8px 14px;
+    font-size: 13.5px;
+    border-radius: 12px;
+    touch-action: manipulation;
+  }
+}
+
+/* Portrait phone override for studio panel */
+@media (max-width: 640px) and (orientation: portrait) {
+  .studio-panel {
+    top: auto;
+    bottom: 0;
+    left: 0;
+    right: 0;
+    width: 100vw;
+    height: 54dvh;
+    border-left: none;
+    border-top: 4px solid var(--pop-orange);
+  }
+
+  .coin-pack-grid {
+    grid-template-columns: 1fr;
+  }
+
+  .profile-card .modal-actions.wrap-actions {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+  }
+}
+
+/* Always show virtual joystick on coarse-pointer touch devices (e.g. tablets) */
+@media (pointer: coarse) {
+  .mobile-touch-controls {
+    display: flex;
+  }
+}

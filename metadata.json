@@ -1,0 +1,6 @@
+{
+  "name": "CITYBOYS VILLAGE PLAZA · PULSE & NOIR",
+  "description": "동물의 숲 감성 3D 빌리지 광장에서 시티보이·시티걸 아트토이 캐릭터로 놀고, 1:1 프로필·대화, 클럽 라운지, 스타일샵, 2인승 차고를 즐기는 3D 소셜 라운지",
+  "requestFramePermissions": [],
+  "majorCapabilities": ["MAJOR_CAPABILITY_SERVER_SIDE_GEMINI_API"]
+}

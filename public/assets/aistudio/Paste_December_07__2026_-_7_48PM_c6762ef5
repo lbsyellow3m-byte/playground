@@ -1,0 +1,666 @@
+// === PART 3 시작 ===
+// ==========================================
+// 9. VIP 테이블 (접속 후 빈 테이블 점유 + 보유 패스 무료 주문)
+// ==========================================
+const VIP_PACKAGES = [
+  { id: 'A', name: '옵션 A) 아르망 디 브리냑 로제', short: 'ARMAND ROSÉ', durationText: '1개월 무기한', durationMs: 30 * 86400000, price: 990000, girls: 7, bottles: 9, bottleCol: 0xff66b2, sparkCol: 0xff4d94, intensity: 1.0, tierClass: 'tier-a' },
+  { id: 'B', name: '옵션 B) 아르망 디 브리냑', short: 'ARMAND GOLD', durationText: '2주 무기한', durationMs: 14 * 86400000, price: 690000, girls: 6, bottles: 8, bottleCol: 0xffd166, sparkCol: 0xffd166, intensity: 0.88, tierClass: 'tier-b' },
+  { id: 'C', name: '옵션 C) 엔젤 샴페인', short: 'ANGEL CHAMPAGNE', durationText: '1주 무기한', durationMs: 7 * 86400000, price: 450000, girls: 5, bottles: 7, bottleCol: 0xe2e8f0, sparkCol: 0x00f0ff, intensity: 0.75, tierClass: '' },
+  { id: 'D', name: '옵션 D) 돔 페리뇽', short: 'DOM PÉRIGNON', durationText: '24시간 무기한', durationMs: 24 * 3600000, price: 250000, girls: 4, bottles: 6, bottleCol: 0xffe066, sparkCol: 0xffcc44, intensity: 0.62, tierClass: '' },
+  { id: 'E', name: '옵션 E) 뵈브 클리코', short: 'VEUVE CLICQUOT', durationText: '4시간 무기한', durationMs: 4 * 3600000, price: 120000, girls: 3, bottles: 5, bottleCol: 0xff922b, sparkCol: 0xff922b, intensity: 0.5, tierClass: '' },
+  { id: 'F', name: '옵션 F) 모엣&샹동', short: 'MOËT & CHANDON', durationText: '1시간 무기한', durationMs: 3600000, price: 59000, girls: 2, bottles: 5, bottleCol: 0xf8f9fa, sparkCol: 0xffffff, intensity: 0.38, tierClass: '' },
+];
+
+let ownedPasses = {};
+try { ownedPasses = JSON.parse(localStorage.getItem('pulse_owned_passes_v1') || '{}'); } catch {}
+const getPassRemainingMs = (pid) => Math.max(0, (ownedPasses[pid] || 0) - Date.now());
+let sessionOccupiedTable = null;
+
+function formatRemaining(ms) {
+  const s = Math.ceil(ms / 1000), d = Math.floor(s / 86400), h = Math.floor((s % 86400) / 3600), m = Math.floor((s % 3600) / 60), sec = s % 60, pad = (n) => String(n).padStart(2, '0');
+  return d > 0 ? `${d}일 ${pad(h)}:${pad(m)}:${pad(sec)}` : `${pad(h)}:${pad(m)}:${pad(sec)}`;
+}
+
+function clearTableVisual(table) {
+  if (!table) return;
+  table.bottlesGroup.clear();
+  table.updateSign(`🔒 ${table.name}`, false);
+}
+
+function setupTableBottles(table, pkg) {
+  if (sessionOccupiedTable && sessionOccupiedTable !== table) clearTableVisual(sessionOccupiedTable);
+  sessionOccupiedTable = table;
+  table.bottlesGroup.clear();
+  const bucket = new THREE.Mesh(new THREE.CylinderGeometry(0.42, 0.32, 0.45, 16), new THREE.MeshStandardMaterial({ color: 0xffd166, metalness: 0.85, roughness: 0.2 }));
+  bucket.position.set(0, 1.12, 0); table.bottlesGroup.add(bucket);
+  const bMat = new THREE.MeshStandardMaterial({ color: pkg.bottleCol, metalness: 0.85, roughness: 0.15, emissive: pkg.bottleCol, emissiveIntensity: 0.22 });
+  const nMat = new THREE.MeshStandardMaterial({ color: 0xffd166, metalness: 0.9 });
+  for (let i = 0; i < pkg.bottles; i++) {
+    const a = (i / pkg.bottles) * Math.PI * 2, rad = i === 0 ? 0 : 0.52, bg = new THREE.Group();
+    const bd = new THREE.Mesh(new THREE.CylinderGeometry(0.08, 0.09, 0.42, 12), bMat); bd.position.y = 0.21; bg.add(bd);
+    const nk = new THREE.Mesh(new THREE.CylinderGeometry(0.03, 0.06, 0.22, 10), nMat); nk.position.y = 0.5; bg.add(nk);
+    bg.position.set(Math.cos(a) * rad, 0.95, Math.sin(a) * rad); table.bottlesGroup.add(bg);
+  }
+  table.updateSign(`👑 ${pkg.short} · ${myNickname}`, true);
+  updateVipHudButtons();
+}
+
+function calcClubFloorY(club, x, z, cy) {
+  if (club === 'club1') {
+    if ((x >= -20.6 && x <= -16.4 || x >= 16.4 && x <= 20.6) && z >= 7.8 && z <= 22.2) return THREE.MathUtils.clamp((z - 8) / 14, 0, 1) * FLOOR2_Y;
+    if ((z >= 22 || x <= -21 || x >= 21) && cy >= FLOOR2_Y - 1.6) return FLOOR2_Y;
+    return 0;
+  }
+  if (z >= -2.7 && z <= 2.7 && x >= -22.2 && x <= -10.8) return THREE.MathUtils.clamp((-11 - x) / 11, 0, 1) * FLOOR2_Y;
+  if (z >= -2.7 && z <= 2.7 && x >= 10.8 && x <= 22.2) return THREE.MathUtils.clamp((x - 11) / 11, 0, 1) * FLOOR2_Y;
+  if ((Math.abs(x) >= 22 || Math.abs(z) >= 22) && cy >= FLOOR2_Y - 1.6) return FLOOR2_Y;
+  return 0;
+}
+
+function buildGirlWaypoints(table, finalPos) {
+  const pts = [];
+  if (table.y > 1) {
+    if (table.club === 'club1') {
+      const sx = table.x <= 0 ? -18.5 : 18.5;
+      pts.push({ x: sx, z: 6.5 }, { x: sx, z: 23.2 });
+      if (table.z < 20) { const lx = table.x <= 0 ? -24.5 : 24.5; pts.push({ x: lx, z: 23.2 }, { x: lx, z: table.z }); }
+      else pts.push({ x: table.x, z: 24.5 });
+    } else {
+      const dir = table.x <= 0 ? -1 : 1;
+      pts.push({ x: dir * 9.5, z: 0 }, { x: dir * 24.2, z: 0 });
+      if (Math.abs(table.x) < 20) { const lz = table.z >= 0 ? 24.5 : -24.5; pts.push({ x: dir * 24.2, z: lz }, { x: table.x, z: lz }); }
+      else pts.push({ x: dir * 24.2, z: table.z });
+    }
+  }
+  pts.push({ x: finalPos.x, z: finalPos.z });
+  return pts;
+}
+
+let champagneShow = null;
+function clearChampagneShow() {
+  if (!champagneShow) return;
+  const p = champagneShow.club === 'club1' ? club1Group : club2Group;
+  champagneShow.girls.forEach((g) => p.remove(g.av.group));
+  champagneShow = null;
+}
+
+function startChampagneShow(table, pkg) {
+  clearChampagneShow();
+  const parent = table.club === 'club1' ? club1Group : club2Group, orig = table.club === 'club1' ? new THREE.Vector3(0, 0, -23) : new THREE.Vector3(0, 0, 7.5), girls = [];
+  for (let i = 0; i < pkg.girls; i++) {
+    const av = createAvatar('🥂 VIP GIRL', { gender: 'female', hair: i % 2 === 0 ? 'crown_hair' : 'pony', hairColor: i % 2 === 0 ? '#d9b382' : '#ff2e93', top: pkg.id === 'A' || pkg.id === 'B' ? 'galaxy_sparkle' : 'leopard_fur', topColor: '#ff2e93', bottom: 'skirt', bottomColor: '#1e1f26', shoe: 'gold_wing', shoeColor: '#ffd166', face: 'wink' });
+    const btl = new THREE.Mesh(new THREE.CylinderGeometry(0.06, 0.08, 0.42, 10), new THREE.MeshStandardMaterial({ color: pkg.bottleCol, metalness: 0.9, emissive: pkg.bottleCol, emissiveIntensity: 0.4 })); btl.position.set(0, -0.45, 0.22); av.rightArm.add(btl);
+    const spk = new THREE.Mesh(new THREE.SphereGeometry(0.09, 8, 8), new THREE.MeshBasicMaterial({ color: pkg.sparkCol })); spk.position.set(0, -0.48, 0.24); av.leftArm.add(spk);
+    av.group.position.set(orig.x, 0, orig.z - i * 1.6); av.action = 'handsup'; parent.add(av.group);
+    const ang = (i / pkg.girls) * Math.PI * 2;
+    girls.push({ av, waypoints: buildGirlWaypoints(table, { x: table.x + Math.cos(ang) * 3.1, z: table.z + Math.sin(ang) * 3.1 }), wpIdx: 0, curY: 0, delay: i * 0.4 });
+  }
+  champagneShow = { club: table.club, table, pkg, girls, timer: 60.0 };
+  if (table.club === 'club1') updateLed1(`🍾 ${table.name} · ${pkg.short} SHOW 🍾`, myNickname, '#ff4d94');
+  else updateLed2(`🍾 ${table.name} · ${pkg.short} SHOW 🍾`, myNickname, '#ffd166');
+  clubAudio.playSfx(520, 1450, 0.4); showToast(`🍾 ${pkg.short} 샴페인 걸 ${pkg.girls}명 출발! (60초간 진행)`);
+}
+
+const btnVipShoutout = document.getElementById('btn-vip-shoutout');
+function updateVipHudButtons() {
+  const show = !!(sessionOccupiedTable && sessionOccupiedTable.club === currentWorld) && !isCustomizing && !isInGarage;
+  btnVipShoutout.classList.toggle('hidden', !show);
+}
+
+let activeVipModalTable = null;
+function renderVipTableOptions() {
+  if (!activeVipModalTable) return;
+  const table = activeVipModalTable;
+  document.getElementById('vip-table-title').textContent = `🍾 ${table.name} 주류 주문하기`;
+  const box = document.getElementById('vip-options-list');
+  box.innerHTML = VIP_PACKAGES.map((p) => {
+    const remMs = getPassRemainingMs(p.id), isFree = remMs > 0;
+    return `<button class="vip-opt-card ${isFree ? 'free-active' : p.tierClass}" data-pkg="${p.id}">
+      <div><div class="vip-opt-title">${p.name}</div><div class="vip-opt-sub">샴페인걸 ${p.girls}명 · 샴페인 ${p.bottles}병 · 전광판 글쓰기 · <b>${p.durationText}</b></div></div>
+      <div class="vip-opt-right">${isFree ? `<div class="vip-opt-free">✨ 무료 주문</div><div class="vip-opt-timer" data-timer-pkg="${p.id}">⏱ ${formatRemaining(remMs)} 남음</div>` : `<div class="vip-opt-price">₩${p.price.toLocaleString()}</div>`}</div>
+    </button>`;
+  }).join('');
+  box.querySelectorAll('.vip-opt-card').forEach((btn) => btn.addEventListener('click', () => {
+    if (champagneShow && champagneShow.timer > 0) { showToast(`⏳ 현재 샴페인 쇼가 끝난 뒤 주문할 수 있습니다. (${Math.ceil(champagneShow.timer)}초 남음)`); return; }
+    const pkg = VIP_PACKAGES.find((x) => x.id === btn.dataset.pkg), remMs = getPassRemainingMs(pkg.id);
+    closeModal('modal-table-vip');
+    if (remMs > 0) {
+      setupTableBottles(table, pkg); startChampagneShow(table, pkg);
+    } else {
+      openCheckout([{ key: `table:${table.id}:${pkg.id}`, label: `${table.name} · ${pkg.name}`, price: pkg.price }], () => {
+        ownedPasses[pkg.id] = Date.now() + pkg.durationMs;
+        try { localStorage.setItem('pulse_owned_passes_v1', JSON.stringify(ownedPasses)); } catch {}
+        setupTableBottles(table, pkg); startChampagneShow(table, pkg);
+      });
+    }
+  }));
+}
+function openTableVipModal(table) { activeVipModalTable = table; renderVipTableOptions(); openModal('modal-table-vip'); }
+btnVipShoutout.addEventListener('click', () => openModal('modal-shoutout'));
+
+// ==========================================
+// 10. 회원가입/프로필편집/로그아웃 · 고유번호/친구 · 전체채팅 · 1:1 DM · 신고/차단
+// ==========================================
+const BAD_WORDS = ['섹스', '야동', '변태', '보지', '자지', '가슴만', '몸캠', '원나잇', '조건만남', 'ㅅㅅ', 'ㅈㅈ', 'ㅂㅈ', '씨발', '시발', '병신', '개새끼', '미친년', '미친놈', '꺼져', '좆', '존나'];
+function hasBadWord(text) {
+  const norm = text.toLowerCase().replace(/\s+/g, '');
+  return BAD_WORDS.some((w) => norm.includes(w));
+}
+
+if (isMember && myProfile && !myProfile.uid) {
+  myProfile.uid = genUid();
+  try { localStorage.setItem('pulse_member_profile_v1', JSON.stringify(myProfile)); } catch {}
+}
+
+const btnAuth = document.getElementById('btn-auth');
+const roleBadge = document.getElementById('global-chat-role');
+const userNickEl = document.getElementById('user-nickname');
+
+function syncAuthUI() {
+  userNickEl.textContent = isMember ? myNickname : `[게스트] ${myNickname}`;
+  userNickEl.style.color = isMember ? (myProfile.gender === '여성' ? '#ff75b5' : '#60a5fa') : '#f5f5f7';
+  if (player.nickSprite?.userData?.updateNick) {
+    player.nickSprite.userData.updateNick(myNickname, isMember ? myProfile.gender : null);
+  }
+  btnAuth.textContent = isMember ? `💌 ${myProfile.name} (${myProfile.age})` : '💌 회원가입';
+  roleBadge.textContent = isMember ? '인증회원' : '게스트';
+  roleBadge.className = `role-badge ${isMember ? 'member' : 'guest'}`;
+}
+syncAuthUI();
+
+btnAuth.addEventListener('click', () => {
+  const titleEl = document.getElementById('signup-modal-title');
+  const descEl = document.getElementById('signup-modal-desc');
+  const submitBtn = document.getElementById('btn-signup-submit');
+  const uidBox = document.getElementById('my-uid-box');
+  const extraBox = document.getElementById('account-extra-actions');
+
+  if (isMember && myProfile) {
+    titleEl.textContent = '👤 내 프로필 편집';
+    descEl.textContent = '프로필 정보를 수정하거나 차단 리스트 관리·로그아웃을 할 수 있습니다.';
+    submitBtn.textContent = '프로필 수정 저장하기';
+    document.getElementById('my-uid-text').textContent = myProfile.uid;
+    uidBox.classList.remove('hidden');
+    extraBox.classList.remove('hidden');
+
+    document.getElementById('su-name').value = myProfile.name;
+    document.getElementById('su-age').value = myProfile.age;
+    document.getElementById('su-gender').value = myProfile.gender;
+    document.getElementById('su-mbti').value = myProfile.mbti;
+    document.getElementById('su-ideal').value = myProfile.ideal;
+    document.getElementById('su-interest').value = myProfile.interest;
+    document.getElementById('su-status').value = myProfile.status;
+  } else {
+    titleEl.textContent = '💌 소개팅 멤버십 회원가입';
+    descEl.textContent = '1:1 프로필 확인 및 대화를 위해 본인 프로필을 등록해 주세요. (허위 정보·성희롱 적발 시 즉시 영구 차단)';
+    submitBtn.textContent = '가입 완료하고 1:1 대화 열기';
+    uidBox.classList.add('hidden');
+    extraBox.classList.add('hidden');
+    document.getElementById('signup-form').reset();
+  }
+  openModal('modal-signup');
+});
+
+document.getElementById('signup-form').addEventListener('submit', (e) => {
+  e.preventDefault();
+  const name = document.getElementById('su-name').value.trim();
+  const age = Number(document.getElementById('su-age').value);
+  const gender = document.getElementById('su-gender').value;
+  const mbti = document.getElementById('su-mbti').value;
+  const ideal = document.getElementById('su-ideal').value.trim();
+  const interest = document.getElementById('su-interest').value.trim();
+  const status = document.getElementById('su-status').value;
+  if (!name || !age || !ideal || !interest) return;
+  if (hasBadWord(name) || hasBadWord(ideal) || hasBadWord(interest)) { showToast('🚫 부적절한 단어가 포함되어 있습니다.'); return; }
+
+  const wasMember = isMember;
+  const uid = (myProfile && myProfile.uid) ? myProfile.uid : genUid();
+  myProfile = { uid, name, age, gender, mbti, ideal, interest, status };
+  myNickname = name; isMember = true;
+  try { localStorage.setItem('pulse_member_profile_v1', JSON.stringify(myProfile)); } catch {}
+  syncAuthUI();
+  closeModal('modal-signup');
+  clubAudio.playSfx(680, 1180, 0.2);
+  if (wasMember) {
+    showToast(`✨ 프로필이 수정되었습니다!`);
+  } else {
+    showToast(`🎉 ${name}님 가입 완료! 내 고유번호: ${uid}`);
+    appendGlobalMsg('시스템', `${name}님이 라운지에 합류했습니다!`, 'system');
+  }
+});
+
+document.getElementById('btn-logout').addEventListener('click', () => {
+  myProfile = null;
+  isMember = false;
+  myNickname = genNick();
+  try { localStorage.removeItem('pulse_member_profile_v1'); } catch {}
+  syncAuthUI();
+  activeDmPartnerName = null;
+  document.getElementById('dm-panel').classList.add('hidden');
+  closeModal('modal-signup');
+  clubAudio.playSfx(480, 320, 0.16);
+  showToast('🚪 로그아웃되었습니다. 게스트 모드로 전환됩니다.');
+});
+
+function copyMyUid() {
+  if (!myProfile?.uid) return;
+  navigator.clipboard?.writeText(myProfile.uid).catch(() => {});
+  showToast(`📋 내 고유번호 ${myProfile.uid} 복사 완료!`);
+}
+document.getElementById('btn-copy-uid').addEventListener('click', copyMyUid);
+document.getElementById('btn-copy-uid-friends').addEventListener('click', copyMyUid);
+
+let friendsList = [];
+try { friendsList = JSON.parse(localStorage.getItem('pulse_friends_v1') || '[]'); } catch {}
+function saveFriends() { try { localStorage.setItem('pulse_friends_v1', JSON.stringify(friendsList)); } catch {} }
+
+function addFriendProfile(prof) {
+  if (!prof) return;
+  if (myProfile && prof.uid === myProfile.uid) { showToast('본인은 친구로 추가할 수 없습니다.'); return; }
+  if (friendsList.some((f) => f.uid === prof.uid || f.name === prof.name)) { showToast('이미 친구 목록에 있는 유저입니다.'); return; }
+  friendsList.unshift(prof);
+  saveFriends();
+  clubAudio.playSfx(680, 1100, 0.16);
+  showToast(`👥 ${prof.name} (${prof.uid || ''})님을 친구로 추가했습니다!`);
+}
+
+function renderFriendsList() {
+  const box = document.getElementById('friends-list');
+  const visibleFriends = friendsList.filter((f) => !blockedUsers.has(f.name));
+  if (visibleFriends.length === 0) {
+    box.innerHTML = '<div class="dm-hist-empty">아직 추가된 친구가 없습니다.<br>상대방 프로필의 고유번호(예: #54657)를 입력하거나 프로필/1:1 채팅방에서 친구 추가를 눌러보세요!</div>';
+    return;
+  }
+  box.innerHTML = visibleFriends.map((f) => {
+    const gCol = f.gender === '여성' ? '#ff75b5' : '#60a5fa';
+    return `<div class="dm-hist-item">
+      <div class="dm-hist-main" data-open-friend="${escapeHtml(f.name)}">
+        <div class="dm-hist-name">
+          <span style="color:${gCol}">${escapeHtml(f.name)}</span>
+          <span class="dm-hist-meta">${escapeHtml(f.uid || '')} · ${f.age}세 · ${f.mbti}</span>
+        </div>
+        <div class="dm-hist-last">${escapeHtml(f.status || f.interest || '')}</div>
+      </div>
+      <div class="dm-hist-actions">
+        <button class="mini-copy-btn" data-chat-friend="${escapeHtml(f.name)}">💬 대화</button>
+        <button class="dm-danger-btn block" data-del-friend="${escapeHtml(f.uid || f.name)}">삭제</button>
+      </div>
+    </div>`;
+  }).join('');
+
+  box.querySelectorAll('[data-chat-friend], [data-open-friend]').forEach((el) => el.addEventListener('click', () => {
+    const nm = el.dataset.chatFriend || el.dataset.openFriend;
+    const f = friendsList.find((x) => x.name === nm);
+    if (f) { closeModal('modal-friends'); openDmPanelByProfile(f, true); }
+  }));
+  box.querySelectorAll('[data-del-friend]').forEach((btn) => btn.addEventListener('click', () => {
+    const key = btn.dataset.delFriend;
+    friendsList = friendsList.filter((x) => (x.uid || x.name) !== key);
+    saveFriends(); renderFriendsList(); showToast('친구 목록에서 삭제했습니다.');
+  }));
+}
+
+document.getElementById('btn-friends').addEventListener('click', () => {
+  if (!isMember) { showToast('💌 회원가입 후 고유번호와 내 친구 기능을 이용할 수 있습니다.'); openModal('modal-signup'); return; }
+  document.getElementById('friends-my-uid').textContent = myProfile.uid;
+  renderFriendsList();
+  openModal('modal-friends');
+});
+
+document.getElementById('friend-add-form').addEventListener('submit', (e) => {
+  e.preventDefault();
+  let raw = document.getElementById('friend-uid-input').value.trim();
+  if (!raw) return;
+  if (!raw.startsWith('#')) raw = `#${raw}`;
+  const allNpcs = [...plazaNpcs, ...club1Npcs, ...club2Npcs];
+  const foundNpc = allNpcs.find((n) => n.profile?.uid === raw);
+  const foundDm = Object.values(dmHistoryMap).find((x) => x.profile?.uid === raw);
+  const targetProf = foundNpc?.profile || foundDm?.profile || null;
+  if (!targetProf) {
+    showToast(`❌ 고유번호 ${raw} 유저를 찾을 수 없습니다. (상대 프로필에서 번호를 확인해 보세요!)`);
+    return;
+  }
+  addFriendProfile(targetProf);
+  document.getElementById('friend-uid-input').value = '';
+  renderFriendsList();
+});
+
+const globalChatEl = document.getElementById('global-chat');
+const globalMsgsEl = document.getElementById('global-chat-messages');
+const globalCooldownBar = document.getElementById('global-cooldown-bar');
+const globalInput = document.getElementById('global-chat-input');
+let chatHistory = [], chatMuteUntil = 0, lastGuestSendTime = 0, badWordWarnings = 0;
+
+function escapeHtml(s) { return String(s).replace(/[&<>"']/g, (m) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[m])); }
+function appendGlobalMsg(author, text, type = 'normal', isGuestAuthor = false, gender = null) {
+  if (type === 'normal' && blockedUsers.has(author)) return;
+  const div = document.createElement('div');
+  div.className = `chat-msg ${type === 'system' ? 'system' : type === 'warn' ? 'warn' : ''}`;
+  div.dataset.author = author;
+  if (type === 'system' || type === 'warn') div.textContent = text;
+  else {
+    const gCls = isGuestAuthor ? 'guest-tag' : (gender === '여성' ? 'female' : gender === '남성' ? 'male' : '');
+    div.innerHTML = `<span class="chat-msg-author ${gCls}">${isGuestAuthor ? '[게스트] ' : ''}${escapeHtml(author)}</span><span class="chat-msg-text">${escapeHtml(text)}</span>`;
+  }
+  globalMsgsEl.appendChild(div);
+  while (globalMsgsEl.children.length > 50) globalMsgsEl.removeChild(globalMsgsEl.firstChild);
+  globalMsgsEl.scrollTop = globalMsgsEl.scrollHeight;
+}
+appendGlobalMsg('시스템', 'CLUB PLAZA에 오신 걸 환영합니다! 비회원도 전체 채팅 가능 · 1:1 대화는 회원가입 후 이용하세요.', 'system');
+
+document.getElementById('btn-toggle-global-chat').addEventListener('click', (e) => {
+  globalChatEl.classList.toggle('collapsed');
+  e.target.textContent = globalChatEl.classList.contains('collapsed') ? '▴' : '▾';
+});
+
+document.getElementById('global-chat-form').addEventListener('submit', (e) => {
+  e.preventDefault();
+  const txt = globalInput.value.trim();
+  if (!txt) { globalInput.blur(); return; }
+  const now = Date.now();
+  if (now < chatMuteUntil) { showToast(`⏳ 도배/경고로 인해 ${Math.ceil((chatMuteUntil - now) / 1000)}초간 채팅이 제한됩니다.`); return; }
+  if (!isMember && now - lastGuestSendTime < 8000) { showToast('게스트는 8초마다 전송할 수 있습니다. (회원가입 시 해제)'); return; }
+  if (hasBadWord(txt)) {
+    badWordWarnings++; globalInput.value = '';
+    appendGlobalMsg('시스템', `⚠️ 금칙어·성희롱 표현이 감지되어 차단되었습니다. (경고 ${badWordWarnings}/3)`, 'warn');
+    if (badWordWarnings >= 3) { chatMuteUntil = now + 180000; badWordWarnings = 0; showToast('🚫 경고 3회 누적으로 3분간 채팅이 금지됩니다.'); }
+    return;
+  }
+  chatHistory.push({ text: txt, time: now });
+  chatHistory = chatHistory.filter((x) => now - x.time < 20000);
+  const recentSame = chatHistory.slice(-3);
+  const fastCount = chatHistory.filter((x) => now - x.time < 5000).length;
+  if ((recentSame.length === 3 && recentSame.every((x) => x.text === txt)) || fastCount >= 5) {
+    chatMuteUntil = now + 120000; chatHistory = []; globalInput.value = '';
+    appendGlobalMsg('시스템', '🚫 도배가 감지되어 2분간 전체 채팅이 제한됩니다.', 'warn');
+    showToast('🚫 도배 감지! 2분간 채팅이 금지됩니다.');
+    return;
+  }
+  if (!isMember) lastGuestSendTime = now;
+  appendGlobalMsg(myNickname, txt, 'normal', !isMember, isMember ? myProfile.gender : null);
+  globalInput.value = ''; globalInput.blur();
+});
+
+setInterval(() => {
+  const now = Date.now();
+  if (now < chatMuteUntil) { globalCooldownBar.classList.remove('hidden'); globalCooldownBar.textContent = `🚫 채팅 제한 중 · ${Math.ceil((chatMuteUntil - now) / 1000)}초 남음`; }
+  else globalCooldownBar.classList.add('hidden');
+  if (activeVipModalTable && !document.getElementById('modal-table-vip').classList.contains('hidden')) {
+    document.querySelectorAll('[data-timer-pkg]').forEach((el) => { const r = getPassRemainingMs(el.dataset.timerPkg); if (r <= 0) renderVipTableOptions(); else el.textContent = `⏱ ${formatRemaining(r)} 남음`; });
+  }
+}, 1000);
+
+const AMBIENT_CHATS = ['오늘 PULSE 음악 미쳤다 🔥', '광장 벤치에서 잠깐 얘기하실 분~', '2인승 슈퍼카 드라이브 가실 분 계세요?', 'NOIR 2층 뷰 진짜 좋네요!', '다들 MBTI 뭐예요?'];
+setInterval(() => {
+  if (isCustomizing || isInGarage) return;
+  const list = (currentWorld === 'plaza' ? plazaNpcs : currentWorld === 'club1' ? club1Npcs : club2Npcs).filter((n) => n.group.visible && !blockedUsers.has(n.name));
+  if (list.length === 0) return;
+  const pick = list[Math.floor(Math.random() * list.length)];
+  appendGlobalMsg(pick.name, AMBIENT_CHATS[Math.floor(Math.random() * AMBIENT_CHATS.length)], 'normal', false, pick.profile?.gender || null);
+}, 18000);
+
+let dmHistoryMap = {};
+try { dmHistoryMap = JSON.parse(localStorage.getItem('pulse_dm_history_v1') || '{}'); } catch {}
+function saveDmHistory() { try { localStorage.setItem('pulse_dm_history_v1', JSON.stringify(dmHistoryMap)); } catch {} }
+
+let viewedNpc = null, activeDmPartnerName = null, pendingIncomingNpc = null;
+const findNpcByName = (name) => [...plazaNpcs, ...club1Npcs, ...club2Npcs].find((n) => n.name === name) || null;
+
+function openProfileModal(npc) {
+  if (!npc || !npc.profile || blockedUsers.has(npc.name)) return;
+  if (!isMember) { showToast('💌 프로필 확인과 1:1 대화는 회원가입 후 이용할 수 있습니다!'); openModal('modal-signup'); return; }
+  viewedNpc = npc;
+  const p = npc.profile;
+  const nameEl = document.getElementById('prof-name');
+  nameEl.textContent = p.name;
+  nameEl.style.color = p.gender === '여성' ? '#ff75b5' : '#60a5fa';
+  document.getElementById('prof-uid').textContent = p.uid || '';
+  document.getElementById('prof-gender-age').textContent = `${p.age}세 · ${p.gender}`;
+  document.getElementById('prof-mbti').textContent = p.mbti;
+  document.getElementById('prof-status').textContent = p.status;
+  document.getElementById('prof-ideal').textContent = p.ideal;
+  document.getElementById('prof-interest').textContent = p.interest;
+  openModal('modal-profile');
+}
+
+document.getElementById('btn-prof-add-friend').addEventListener('click', () => {
+  if (viewedNpc?.profile) addFriendProfile(viewedNpc.profile);
+});
+
+document.getElementById('btn-dm-add-friend').addEventListener('click', () => {
+  if (!activeDmPartnerName) return;
+  const prof = dmHistoryMap[activeDmPartnerName]?.profile || findNpcByName(activeDmPartnerName)?.profile;
+  if (prof) addFriendProfile(prof);
+});
+
+function renderDmMessageEl(text, who) {
+  const box = document.getElementById('dm-messages');
+  const div = document.createElement('div');
+  div.className = `chat-msg ${who === 'me' ? 'me' : who === 'partner' ? 'partner' : who === 'warn' ? 'warn' : 'system'}`;
+  div.textContent = text;
+  box.appendChild(div);
+  box.scrollTop = box.scrollHeight;
+}
+
+function appendDmMsg(text, who = 'me', save = true) {
+  renderDmMessageEl(text, who);
+  if (save && activeDmPartnerName && dmHistoryMap[activeDmPartnerName] && who !== 'warn') {
+    dmHistoryMap[activeDmPartnerName].messages.push({ text, who });
+    dmHistoryMap[activeDmPartnerName].updatedAt = Date.now();
+    saveDmHistory();
+  }
+}
+
+function openDmPanelByProfile(profile, isFirstConnect = false) {
+  if (!profile || blockedUsers.has(profile.name)) return;
+  activeDmPartnerName = profile.name;
+  if (!dmHistoryMap[profile.name]) {
+    dmHistoryMap[profile.name] = { profile, messages: [], updatedAt: Date.now(), pinned: false };
+    saveDmHistory();
+  }
+  const rec = dmHistoryMap[profile.name];
+  const pNameEl = document.getElementById('dm-partner-name');
+  pNameEl.textContent = profile.name;
+  pNameEl.style.color = profile.gender === '여성' ? '#ff75b5' : '#60a5fa';
+  document.getElementById('dm-partner-meta').textContent = `${profile.age}세 · ${profile.gender} · ${profile.mbti} · ${profile.uid || ''}`;
+  document.getElementById('dm-messages').innerHTML = '';
+  document.getElementById('dm-panel').classList.remove('hidden');
+
+  if (rec.messages.length > 0) {
+    rec.messages.forEach((m) => renderDmMessageEl(m.text, m.who));
+  } else if (isFirstConnect) {
+    appendDmMsg(`${profile.name}님과 1:1 대화가 연결되었습니다!`, 'system', true);
+    setTimeout(() => {
+      if (activeDmPartnerName === profile.name) appendDmMsg(`안녕하세요 ${myNickname}님! 반가워요 😊 여기 분위기 너무 좋지 않나요?`, 'partner', true);
+    }, 700);
+  }
+}
+
+function renderDmHistoryList() {
+  const box = document.getElementById('dm-history-list');
+  const entries = Object.values(dmHistoryMap)
+    .filter((x) => !blockedUsers.has(x.profile.name))
+    .sort((a, b) => (b.pinned ? 1 : 0) - (a.pinned ? 1 : 0) || b.updatedAt - a.updatedAt);
+
+  if (entries.length === 0) {
+    box.innerHTML = '<div class="dm-hist-empty">아직 1:1 대화 내역이 없습니다.<br>광장이나 클럽에서 다른 유저를 클릭하거나 가까이 가서 <b>R</b> 키를 눌러보세요!</div>';
+    return;
+  }
+  box.innerHTML = entries.map((e) => {
+    const last = e.messages[e.messages.length - 1]?.text || '대화를 시작해 보세요';
+    const gCol = e.profile.gender === '여성' ? '#ff75b5' : '#60a5fa';
+    return `<div class="dm-hist-item ${e.pinned ? 'pinned' : ''}">
+      <div class="dm-hist-main" data-partner="${escapeHtml(e.profile.name)}">
+        <div class="dm-hist-name">
+          <span style="color:${gCol}">${escapeHtml(e.profile.name)}</span>
+          <span class="dm-hist-meta">${e.profile.age}세 · ${e.profile.mbti}</span>
+        </div>
+        <div class="dm-hist-last">${escapeHtml(last)}</div>
+      </div>
+      <div class="dm-hist-actions">
+        <button class="fav-btn ${e.pinned ? 'active' : ''}" data-fav="${escapeHtml(e.profile.name)}" title="상단 고정 즐겨찾기">${e.pinned ? '❤️' : '🤍'}</button>
+        <button class="dm-danger-btn block" data-del-dm="${escapeHtml(e.profile.name)}" title="대화 삭제">삭제</button>
+      </div>
+    </div>`;
+  }).join('');
+
+  box.querySelectorAll('.dm-hist-main').forEach((el) => el.addEventListener('click', () => {
+    const rec = dmHistoryMap[el.dataset.partner];
+    closeModal('modal-dm-list');
+    if (rec) openDmPanelByProfile(rec.profile, false);
+  }));
+  box.querySelectorAll('.fav-btn').forEach((btn) => btn.addEventListener('click', (e) => {
+    e.stopPropagation();
+    const rec = dmHistoryMap[btn.dataset.fav];
+    if (!rec) return;
+    rec.pinned = !rec.pinned;
+    saveDmHistory();
+    renderDmHistoryList();
+    clubAudio.playSfx(rec.pinned ? 740 : 480, rec.pinned ? 1020 : 380, 0.08);
+  }));
+  box.querySelectorAll('[data-del-dm]').forEach((btn) => btn.addEventListener('click', (e) => {
+    e.stopPropagation();
+    const nm = btn.dataset.delDm;
+    delete dmHistoryMap[nm];
+    saveDmHistory();
+    if (activeDmPartnerName === nm) {
+      activeDmPartnerName = null;
+      document.getElementById('dm-panel').classList.add('hidden');
+    }
+    renderDmHistoryList();
+    showToast(`🗑️ ${nm}님과의 대화 내역을 삭제했습니다.`);
+  }));
+}
+
+document.getElementById('btn-dm-list').addEventListener('click', () => {
+  if (!isMember) { showToast('💌 회원가입 후 1:1 대화 내역을 확인할 수 있습니다.'); openModal('modal-signup'); return; }
+  renderDmHistoryList();
+  openModal('modal-dm-list');
+});
+
+document.getElementById('btn-request-dm').addEventListener('click', () => {
+  if (!viewedNpc) return;
+  const target = viewedNpc;
+  closeModal('modal-profile');
+  if (dmHistoryMap[target.name]) { openDmPanelByProfile(target.profile, false); return; }
+  showToast(`💌 ${target.name}님께 1:1 대화를 신청했습니다...`);
+  clubAudio.playSfx(640, 960, 0.14);
+  setTimeout(() => {
+    if (blockedUsers.has(target.name)) return;
+    showToast(`✨ ${target.name}님이 1:1 대화를 수락했습니다!`);
+    clubAudio.playSfx(740, 1180, 0.18);
+    openDmPanelByProfile(target.profile, true);
+  }, 1000);
+});
+
+const DM_REPLIES = [
+  '오 정말요? 저랑 취향이 비슷하신 것 같아요 😄',
+  '잠깐 광장 벤치에 앉아서 얘기할래요?',
+  '오늘 밤 클럽 음악 너무 신나네요! 같이 춤춰요 💃',
+  '혹시 드라이브 좋아하세요? 차고에 멋진 차 많던데!',
+  '대화하니까 시간 가는 줄 모르겠어요 ✨',
+];
+const dmInput = document.getElementById('dm-chat-input');
+document.getElementById('dm-chat-form').addEventListener('submit', (e) => {
+  e.preventDefault();
+  if (!activeDmPartnerName) return;
+  const txt = dmInput.value.trim();
+  if (!txt) { dmInput.blur(); return; }
+  if (hasBadWord(txt)) {
+    badWordWarnings++; dmInput.value = '';
+    appendDmMsg(`🛡️ 성희롱·금칙어가 감지되어 전송이 차단되었습니다. (경고 ${badWordWarnings}/3)`, 'warn', false);
+    if (badWordWarnings >= 3) {
+      badWordWarnings = 0; document.getElementById('dm-panel').classList.add('hidden'); activeDmPartnerName = null;
+      showToast('🚫 성희롱·금칙어 경고 누적으로 1:1 대화가 강제 종료되었습니다.');
+    }
+    return;
+  }
+  const partnerName = activeDmPartnerName;
+  appendDmMsg(txt, 'me', true);
+  dmInput.value = ''; dmInput.blur();
+  setTimeout(() => {
+    if (activeDmPartnerName === partnerName && !blockedUsers.has(partnerName)) {
+      appendDmMsg(DM_REPLIES[Math.floor(Math.random() * DM_REPLIES.length)], 'partner', true);
+    }
+  }, 1100 + Math.random() * 900);
+});
+
+let reportingTargetName = null;
+function openReportModal(name) {
+  if (!name) return;
+  reportingTargetName = name;
+  document.getElementById('report-target-name').textContent = name;
+  document.getElementById('report-etc-input').value = '';
+  const firstRadio = document.querySelector('input[name="report_reason"]');
+  if (firstRadio) firstRadio.checked = true;
+  closeModal('modal-profile');
+  openModal('modal-report');
+}
+
+document.getElementById('report-form').addEventListener('submit', (e) => {
+  e.preventDefault();
+  if (!reportingTargetName) return;
+  const reason = document.querySelector('input[name="report_reason"]:checked')?.value || '기타';
+  const etc = document.getElementById('report-etc-input').value.trim();
+  if (reason === '기타' && !etc) { showToast('기타 사유를 간단히 입력해 주세요.'); return; }
+  closeModal('modal-report');
+  clubAudio.playSfx(360, 220, 0.18);
+  showToast(`🚨 ${reportingTargetName}님 신고 접수 완료 (${reason})`);
+  reportingTargetName = null;
+});
+
+function blockUserByName(name) {
+  if (!name) return;
+  blockedUsers.add(name);
+  try { localStorage.setItem('pulse_blocked_users_v1', JSON.stringify([...blockedUsers])); } catch {}
+  const npc = findNpcByName(name);
+  if (npc) npc.group.visible = false;
+  document.querySelectorAll(`#global-chat-messages .chat-msg[data-author="${CSS.escape(name)}"]`).forEach((el) => el.remove());
+  if (activeDmPartnerName === name) { activeDmPartnerName = null; document.getElementById('dm-panel').classList.add('hidden'); }
+  closeModal('modal-profile');
+  showToast(`🚫 ${name}님을 차단했습니다. (프로필 편집 > 차단 리스트에서 해제 가능)`);
+  clubAudio.playSfx(300, 180, 0.2);
+}
+
+function renderBlocklist() {
+  const box = document.getElementById('blocklist-items');
+  const arr = [...blockedUsers];
+  if (arr.length === 0) {
+    box.innerHTML = '<div class="dm-hist-empty">차단한 유저가 없습니다.</div>';
+    return;
+  }
+  box.innerHTML = arr.map((nm) => `<div class="dm-hist-item">
+    <div class="dm-hist-main"><div class="dm-hist-name">${escapeHtml(nm)}</div><div class="dm-hist-last">채팅 및 3D 공간 숨김 중</div></div>
+    <button class="mini-copy-btn" data-unblock="${escapeHtml(nm)}">차단 해제</button>
+  </div>`).join('');
+  box.querySelectorAll('[data-unblock]').forEach((btn) => btn.addEventListener('click', () => {
+    const nm = btn.dataset.unblock;
+    blockedUsers.delete(nm);
+    try { localStorage.setItem('pulse_blocked_users_v1', JSON.stringify([...blockedUsers])); } catch {}
+    const npc = findNpcByName(nm);
+    if (npc) npc.group.visible = true;
+    renderBlocklist();
+    showToast(`✅ ${nm}님의 차단을 해제했습니다.`);
+  }));
+}
+
+document.getElementById('btn-open-blocklist').addEventListener('click', () => {
+  closeModal('modal-signup');
+  renderBlocklist();
+  openModal('modal-blocklist');
+});
+
+document.getElementById('btn-dm-report').addEventListener('click', () => openReportModal(activeDmPartnerName));
+document.getElementById('btn-dm-block').addEventListener('click', () => blockUserByName(activeDmPartnerName));
+document.getElementById('btn-dm-close').addEventListener('click', () => { activeDmPartnerName = null; document.getElementById('dm-panel').classList.add('hidden'); });
+document.getElementById('btn-prof-report').addEventListener('click', () => openReportModal(viewedNpc?.name));
+document.getElementById('btn-prof-block').addEventListener('click', () => blockUserByName(viewedNpc?.name));
+
+document.getElementById('btn-dm-accept').addEventListener('click', () => {
+  document.getElementById('dm-request-card').classList.add('hidden');
+  if (pendingIncomingNpc) { openDmPanelByProfile(pendingIncomingNpc.profile, true); pendingIncomingNpc = null; }
+});
+document.getElementById('btn-dm-decline').addEventListener('click', () => {
+  document.getElementById('dm-request-card').classList.add('hidden'); pendingIncomingNpc = null; showToast('대화 신청을 정중히 거절했습니다.');
+});
+// === PART 3 끝 ===

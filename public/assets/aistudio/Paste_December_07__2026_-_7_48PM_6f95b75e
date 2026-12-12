@@ -1,0 +1,480 @@
+// === PART 2 시작 ===
+// ==========================================
+// 7. 1번(PULSE) & 2번(NOIR) 클럽
+// ==========================================
+const CLUB_HALF = 36, WALL_HEIGHT = 19, FLOOR2_Y = 5.6;
+
+function addExit(p, x, z) {
+  const g = new THREE.Group(); g.position.set(x, 0, z);
+  const f = new THREE.Mesh(new THREE.BoxGeometry(4.6, 4.8, 0.5), new THREE.MeshStandardMaterial({ color: 0x38b27b })); f.position.y = 2.4; g.add(f);
+  const inn = new THREE.Mesh(new THREE.PlaneGeometry(3.9, 4.2), new THREE.MeshBasicMaterial({ color: 0x0b1712 })); inn.rotation.y = Math.PI; inn.position.set(0, 2.2, -0.28); g.add(inn);
+  const sg = createSignMesh(4.6, 1.5, 'EXIT · 광장', 'E 키로 나가기', '#4ade80', '#0a1c14'); sg.rotation.y = Math.PI; sg.position.set(0, 5.7, -0.2); g.add(sg);
+  p.add(g); addRing(p, x, z - 2.2, 0x4ade80);
+}
+
+function mkTableSign(lbl, col = '#e8b878') {
+  const c = document.createElement('canvas'); c.width = 512; c.height = 128;
+  const ctx = c.getContext('2d'), tex = new THREE.CanvasTexture(c);
+  tex.anisotropy = MAX_ANISO; tex.colorSpace = THREE.SRGBColorSpace;
+  const sp = new THREE.Sprite(new THREE.SpriteMaterial({ map: tex, transparent: true }));
+  sp.scale.set(2.4, 0.6, 1); sp.position.set(0, 2.05, 0);
+  const upd = (t, hi = false) => {
+    ctx.clearRect(0, 0, 512, 128);
+    ctx.fillStyle = hi ? 'rgba(255,77,148,0.94)' : 'rgba(18,20,28,0.84)';
+    ctx.beginPath(); ctx.roundRect(24, 20, 464, 88, 32); ctx.fill();
+    ctx.fillStyle = hi ? '#fff' : col; ctx.font = 'bold 38px sans-serif'; ctx.textAlign = 'center';
+    ctx.fillText(t, 256, 78); tex.needsUpdate = true;
+  };
+  upd(`🔒 ${lbl}`, false);
+  return { sprite: sp, updateSign: upd };
+}
+
+const club1Floor2Mat = new THREE.MeshStandardMaterial({ color: 0x26293d, transparent: true, opacity: 1.0, roughness: 0.45 });
+const club1RailMat = new THREE.MeshStandardMaterial({ color: 0x00d4ff, metalness: 0.7, transparent: true, opacity: 1.0 });
+const club2Floor2Mat = new THREE.MeshStandardMaterial({ color: 0x243332, transparent: true, opacity: 1.0, roughness: 0.35 });
+
+// CLUB 1 (PULSE)
+const limeFlashLight1 = new THREE.PointLight(0xaaff00, 220, 110); limeFlashLight1.position.set(-18, 15, -10); club1Group.add(limeFlashLight1);
+const blueFlashLight1 = new THREE.PointLight(0x00d4ff, 220, 110); blueFlashLight1.position.set(18, 15, -10); club1Group.add(blueFlashLight1);
+const djSpot1 = new THREE.PointLight(0xff2e93, 220, 100); djSpot1.position.set(0, 15, 14); club1Group.add(djSpot1);
+const strobeLight1 = new THREE.PointLight(0xffffff, 0, 160); strobeLight1.position.set(0, 16, 0); club1Group.add(strobeLight1);
+
+const f1 = new THREE.Mesh(new THREE.PlaneGeometry(72, 72), new THREE.MeshStandardMaterial({ map: createFloorTex('club_concrete', 14), roughness: 0.35, metalness: 0.35 }));
+f1.rotation.x = -Math.PI / 2; club1Group.add(f1); club1Walkables.push(f1);
+const wm1 = new THREE.MeshStandardMaterial({ color: 0x1c1f2e, roughness: 0.72 });
+[[72, 19, 0.8, 0, 9.5, -36], [72, 19, 0.8, 0, 9.5, 36], [0.8, 19, 72, -36, 9.5, 0], [0.8, 19, 72, 36, 9.5, 0]].forEach(([w, h, d, x, y, z]) => { const m = new THREE.Mesh(new THREE.BoxGeometry(w, h, d), wm1); m.position.set(x, y, z); club1Group.add(m); club1Walls.push(m); });
+addExit(club1Group, -11, 35.2);
+
+[[15, 42, -28.5, 1], [15, 42, 28.5, 1], [72, 14, 0, 29]].forEach(([w, d, x, z]) => { const m = new THREE.Mesh(new THREE.BoxGeometry(w, 0.4, d), club1Floor2Mat); m.position.set(x, FLOOR2_Y - 0.2, z); club1Group.add(m); club1Walkables.push(m); });
+[[0.15, 42, -21.05, 1], [0.15, 42, 21.05, 1], [32.8, 0.15, 0, 22.05]].forEach(([w, d, x, z]) => {
+  const g = new THREE.Mesh(new THREE.BoxGeometry(w, 1.15, d), new THREE.MeshPhysicalMaterial({ color: 0xd8e8f8, transparent: true, opacity: 0.22 })); g.position.set(x, FLOOR2_Y + 0.575, z); club1Group.add(g);
+  const r = new THREE.Mesh(new THREE.BoxGeometry(w + 0.05, 0.1, d + 0.05), club1RailMat); r.position.set(x, FLOOR2_Y + 1.18, z); club1Group.add(r);
+});
+[-18.5, 18.5].forEach((cx) => {
+  for (let i = 0; i < 18; i++) {
+    const h = (FLOOR2_Y / 18) * (i + 1), z = 8 + (14 / 18) * (i + 0.5);
+    const st = new THREE.Mesh(new THREE.BoxGeometry(4, FLOOR2_Y / 18, 14 / 18 + 0.06), new THREE.MeshStandardMaterial({ color: 0x2c2d3d })); st.position.set(cx, h - FLOOR2_Y / 36, z); club1Group.add(st); club1Walkables.push(st);
+    const sp = new THREE.Mesh(new THREE.BoxGeometry(3.9, 0.05, 0.07), new THREE.MeshBasicMaterial({ color: 0xaaff00 })); sp.position.set(cx, h + 0.01, z - 14 / 36); club1Group.add(sp);
+  }
+});
+
+const stage1 = new THREE.Group(); stage1.position.set(0, 0, -29.5);
+const s1B = new THREE.Mesh(new THREE.BoxGeometry(28, 1.4, 8.2), new THREE.MeshStandardMaterial({ color: 0x202230 })); s1B.position.y = 0.7; stage1.add(s1B);
+const s1D = new THREE.Mesh(new THREE.BoxGeometry(6.8, 1.35, 2.0), new THREE.MeshStandardMaterial({ color: 0x141520 })); s1D.position.set(0, 2.07, 1.6); stage1.add(s1D);
+const djLedBars1 = [];
+for (let i = -3; i <= 3; i++) { const b = new THREE.Mesh(new THREE.BoxGeometry(0.45, 2.2, 0.2), new THREE.MeshBasicMaterial({ color: i % 2 === 0 ? 0xaaff00 : 0x00d4ff })); b.position.set(i * 1.15, 2.4, 2.65); stage1.add(b); djLedBars1.push(b); }
+const speakers1 = [];
+[-10.2, 10.2].forEach((sx) => { const sp = new THREE.Mesh(new THREE.BoxGeometry(3.2, 6.8, 2.8), new THREE.MeshStandardMaterial({ color: 0x161720 })); sp.position.set(sx, 4.8, 0.6); stage1.add(sp); speakers1.push(sp); });
+
+const led1C = document.createElement('canvas'); led1C.width = 1024; led1C.height = 320;
+const led1Ctx = led1C.getContext('2d'), led1Tex = new THREE.CanvasTexture(led1C);
+led1Tex.anisotropy = MAX_ANISO; led1Tex.colorSpace = THREE.SRGBColorSpace;
+function updateLed1(m, a = 'DJ ASTER', col = '#aaff00') {
+  led1Ctx.fillStyle = '#0e1118'; led1Ctx.fillRect(0, 0, 1024, 320); led1Ctx.strokeStyle = col; led1Ctx.lineWidth = 8; led1Ctx.strokeRect(14, 14, 996, 292);
+  led1Ctx.fillStyle = '#00d4ff'; led1Ctx.font = 'bold 26px sans-serif'; led1Ctx.textAlign = 'center'; led1Ctx.fillText(`✦ CLUB PULSE · ${a} ✦`, 512, 82);
+  led1Ctx.fillStyle = '#fff'; led1Ctx.font = 'bold 52px sans-serif'; led1Ctx.fillText(m, 512, 198); led1Tex.needsUpdate = true;
+}
+updateLed1('PULSE LONDON · VIP TABLE OPEN', 'DJ ASTER');
+const led1M = new THREE.Mesh(new THREE.PlaneGeometry(26, 7.6), new THREE.MeshBasicMaterial({ map: led1Tex })); led1M.position.set(0, 7.8, -3.2); stage1.add(led1M); club1Group.add(stage1);
+
+const tTop1 = new THREE.MeshStandardMaterial({ color: 0x2a2b38, roughness: 0.25, metalness: 0.55 }), tSf1 = new THREE.MeshStandardMaterial({ color: 0x332836, roughness: 0.75 });
+let c1i = 1;
+function addC1T(x, y, z, acc) {
+  const id = `club1_t${c1i}`, name = `PULSE #${c1i++}`, g = new THREE.Group(); g.position.set(x, y, z);
+  const top = new THREE.Mesh(new THREE.BoxGeometry(2.6, 0.16, 2.6), tTop1); top.position.y = 0.86; g.add(top);
+  const ed = new THREE.Mesh(new THREE.BoxGeometry(2.66, 0.06, 2.66), new THREE.MeshBasicMaterial({ color: acc })); ed.position.y = 0.81; g.add(ed);
+  const lg = new THREE.Mesh(new THREE.BoxGeometry(0.65, 0.84, 0.65), tTop1); lg.position.y = 0.42; g.add(lg);
+  [-1.85, 1.85].forEach((dz) => { const s = new THREE.Mesh(new THREE.BoxGeometry(1.9, 0.52, 0.65), tSf1); s.position.set(0, 0.26, dz); g.add(s); });
+  const bottlesGroup = new THREE.Group(); g.add(bottlesGroup);
+  const sg = mkTableSign(name); g.add(sg.sprite); club1Group.add(g);
+  club1Tables.push({ id, club: 'club1', name, x, y, z, seatPos: new THREE.Vector3(x, y, z + 1.85), lookTarget: new THREE.Vector3(x, y, z), updateSign: sg.updateSign, bottlesGroup });
+}
+[-15, -7, 1, 9, 17].forEach((z, i) => { addC1T(-28.5, 0, z, i % 2 === 0 ? 0xaaff00 : 0x00d4ff); addC1T(28.5, 0, z, i % 2 === 0 ? 0x00d4ff : 0xaaff00); });
+[-14, -5, 4, 13].forEach((z) => { addC1T(-28.5, FLOOR2_Y, z, 0xe8b878); addC1T(28.5, FLOOR2_Y, z, 0xe8b878); });
+[-12, 0, 12].forEach((x) => addC1T(x, FLOOR2_Y, 29.5, 0xe64980));
+
+// CLUB 2 (NOIR)
+const goldLight2 = new THREE.PointLight(0xffd166, 220, 110); goldLight2.position.set(16, 15, 10); club2Group.add(goldLight2);
+const limeFlashLight2 = new THREE.PointLight(0xaaff00, 220, 110); limeFlashLight2.position.set(-16, 15, -10); club2Group.add(limeFlashLight2);
+const strobeLight2 = new THREE.PointLight(0xffffff, 0, 160); strobeLight2.position.set(0, 16, 0); club2Group.add(strobeLight2);
+
+const f2C = new THREE.Mesh(new THREE.PlaneGeometry(72, 72), new THREE.MeshStandardMaterial({ map: createFloorTex('club_marble', 12), roughness: 0.22, metalness: 0.45 }));
+f2C.rotation.x = -Math.PI / 2; club2Group.add(f2C); club2Walkables.push(f2C);
+const wm2 = new THREE.MeshStandardMaterial({ color: 0x1a2828, roughness: 0.65 });
+[[72, 19, 0.8, 0, 9.5, -36], [72, 19, 0.8, 0, 9.5, 36], [0.8, 19, 72, -36, 9.5, 0], [0.8, 19, 72, 36, 9.5, 0]].forEach(([w, h, d, x, y, z]) => { const m = new THREE.Mesh(new THREE.BoxGeometry(w, h, d), wm2); m.position.set(x, y, z); club2Group.add(m); club2Walls.push(m); });
+addExit(club2Group, 0, 35.2);
+const djP = new THREE.Mesh(new THREE.CylinderGeometry(5.6, 6.2, 1.2, 36), new THREE.MeshStandardMaterial({ color: 0x1e2424, metalness: 0.65 })); djP.position.y = 0.6; club2Group.add(djP);
+const djR = new THREE.Mesh(new THREE.TorusGeometry(5.8, 0.14, 12, 48), new THREE.MeshBasicMaterial({ color: 0xffd166 })); djR.rotation.x = Math.PI / 2; djR.position.y = 1.22; club2Group.add(djR);
+
+const led2C = document.createElement('canvas'); led2C.width = 1024; led2C.height = 320;
+const led2Ctx = led2C.getContext('2d'), led2Tex = new THREE.CanvasTexture(led2C);
+led2Tex.anisotropy = MAX_ANISO; led2Tex.colorSpace = THREE.SRGBColorSpace;
+function updateLed2(m, a = 'DJ NOIR', col = '#ffd166') {
+  led2Ctx.fillStyle = '#111817'; led2Ctx.fillRect(0, 0, 1024, 320); led2Ctx.strokeStyle = col; led2Ctx.lineWidth = 8; led2Ctx.strokeRect(14, 14, 996, 292);
+  led2Ctx.fillStyle = '#aaff00'; led2Ctx.font = 'bold 26px sans-serif'; led2Ctx.textAlign = 'center'; led2Ctx.fillText(`✦ CLUB NOIR 360° · ${a} ✦`, 512, 82);
+  led2Ctx.fillStyle = '#fff'; led2Ctx.font = 'bold 50px sans-serif'; led2Ctx.fillText(m, 512, 198); led2Tex.needsUpdate = true;
+}
+updateLed2('NOIR LONDON · VIP TABLE OPEN', 'DJ NOIR');
+const led2Cube = new THREE.Group(); led2Cube.position.set(0, 10.2, 0);
+const led2Mat = new THREE.MeshBasicMaterial({ map: led2Tex });
+[[0, 0, 6.2, 0], [0, 0, -6.2, Math.PI], [6.2, 0, 0, Math.PI / 2], [-6.2, 0, 0, -Math.PI / 2]].forEach(([x, y, z, ry]) => { const p = new THREE.Mesh(new THREE.PlaneGeometry(12.4, 3.9), led2Mat); p.position.set(x, y, z); p.rotation.y = ry; led2Cube.add(p); });
+club2Group.add(led2Cube);
+
+[[72, 14, 0, -29], [72, 14, 0, 29], [14, 44, -29, 0], [14, 44, 29, 0]].forEach(([w, d, x, z]) => { const m = new THREE.Mesh(new THREE.BoxGeometry(w, 0.4, d), club2Floor2Mat); m.position.set(x, FLOOR2_Y - 0.2, z); club2Group.add(m); club2Walkables.push(m); });
+const gRail = new THREE.MeshStandardMaterial({ color: 0xe8b878, metalness: 0.8 });
+[-1, 1].forEach((dir) => {
+  for (let i = 0; i < 16; i++) {
+    const h = (FLOOR2_Y / 16) * (i + 1), x = dir * (11 + (11 / 16) * (i + 0.5));
+    const st = new THREE.Mesh(new THREE.BoxGeometry(11 / 16 + 0.06, FLOOR2_Y / 16, 5.2), new THREE.MeshStandardMaterial({ color: 0x253332 })); st.position.set(x, h - FLOOR2_Y / 32, 0); club2Group.add(st); club2Walkables.push(st);
+    const sp = new THREE.Mesh(new THREE.BoxGeometry(0.08, 0.05, 5.1), new THREE.MeshBasicMaterial({ color: 0xe8b878 })); sp.position.set(x - dir * (11 / 32), h + 0.01, 0); club2Group.add(sp);
+  }
+});
+
+let c2i = 1;
+[[-16, 0, -16], [16, 0, -16], [-16, 0, 16], [16, 0, 16], [-28, FLOOR2_Y, -14], [-28, FLOOR2_Y, 14], [28, FLOOR2_Y, -14], [28, FLOOR2_Y, 14], [-12, FLOOR2_Y, -28], [12, FLOOR2_Y, -28], [-12, FLOOR2_Y, 28], [12, FLOOR2_Y, 28]].forEach(([x, y, z]) => {
+  const id = `club2_t${c2i}`, name = `NOIR VIP #${c2i++}`, g = new THREE.Group(); g.position.set(x, y, z);
+  const top = new THREE.Mesh(new THREE.CylinderGeometry(1.5, 1.5, 0.15, 24), new THREE.MeshStandardMaterial({ color: 0x1a2626, metalness: 0.7 })); top.position.y = 0.86; g.add(top);
+  const rim = new THREE.Mesh(new THREE.TorusGeometry(1.52, 0.05, 10, 32), gRail); rim.rotation.x = Math.PI / 2; rim.position.y = 0.86; g.add(rim);
+  const lg = new THREE.Mesh(new THREE.CylinderGeometry(0.32, 0.5, 0.84, 16), new THREE.MeshStandardMaterial({ color: 0x1a2626 })); lg.position.y = 0.42; g.add(lg);
+  const sf = new THREE.Mesh(new THREE.BoxGeometry(2.4, 0.55, 0.75), new THREE.MeshStandardMaterial({ color: 0x3b2c20, roughness: 0.75 })); sf.position.set(0, 0.275, 2.0); g.add(sf);
+  const bottlesGroup = new THREE.Group(); g.add(bottlesGroup);
+  const sg = mkTableSign(name); g.add(sg.sprite); club2Group.add(g);
+  club2Tables.push({ id, club: 'club2', name, x, y, z, seatPos: new THREE.Vector3(x, y, z + 2.0), lookTarget: new THREE.Vector3(x, y, z), updateSign: sg.updateSign, bottlesGroup });
+});
+
+const targetRing = new THREE.Mesh(new THREE.RingGeometry(0.42, 0.6, 32), new THREE.MeshBasicMaterial({ color: 0xe8b878, side: THREE.DoubleSide, transparent: true, opacity: 0 }));
+targetRing.rotation.x = -Math.PI / 2; scene.add(targetRing);
+
+// ==========================================
+// 8. 2.5등신 시티보이/시티걸 아트토이 아바타 & 커스터마이징 데이터
+// ==========================================
+const ACTION_OPT = [
+  { id: 'dance', label: '🕺 기본 댄스', price: 0 }, { id: 'handsup', label: '🙌 핸즈업', price: 0 }, { id: 'wave', label: '👋 인사하기', price: 0 },
+  { id: 'backflip', label: '🤸 덤블링', price: 1900 }, { id: 'breakdance', label: '🌀 브레이크댄스', price: 2500 }, { id: 'levitate', label: '✨ 공중부양', price: 2900 },
+];
+const HAIR_OPT = {
+  male: [{ id: 'short', label: '투블럭 숏컷', price: 0 }, { id: 'dandy', label: '댄디 덮머리', price: 0 }, { id: 'wolf', label: '장발 울프컷', price: 0 }, { id: 'beanie', label: '스트릿 비니', price: 0 }, { id: 'crown_hair', label: '👑 골드 왕관 투톤', price: 2900 }, { id: 'neon_cyber', label: '⚡ 네온 사이버 링', price: 3500 }],
+  female: [{ id: 'bob', label: '시크 단발', price: 0 }, { id: 'medium', label: '미디엄 레이어드', price: 0 }, { id: 'long', label: '롱 스트레이트', price: 0 }, { id: 'pony', label: '하이 포니테일', price: 0 }, { id: 'crown_hair', label: '👑 티아라 롱웨이브', price: 2900 }, { id: 'neon_cyber', label: '⚡ 네온 헤일로 컷', price: 3500 }],
+};
+const TOP_OPT = {
+  male: [
+    { id: 'hoodie', label: '오버핏 후디', price: 0 }, { id: 'leather', label: '크롭 레더 자켓', price: 0 }, { id: 'techwear', label: '테크웨어 베스트', price: 0 }, { id: 'shirt', label: '오픈 카라 셔츠', price: 0 },
+    { id: 'leopard_fur', label: '🐆 럭셔리 호피 퍼 자켓', price: 3900 }, { id: 'galaxy_sparkle', label: '🌌 갤럭시 스팽글 자켓', price: 4500 }, { id: 'flame_street', label: '🔥 네온 플레임 져지', price: 3500 },
+    { id: 'neon_camo', label: '🎨 네온 카모 자켓', price: 3900 }, { id: 'cyber_grid', label: '🌐 사이버 그리드 탑', price: 4200 }, { id: 'rainbow_wave', label: '🌈 레인보우 웨이브 탑', price: 4500 }, { id: 'gold_baroque', label: '👑 골드 바로크 자켓', price: 4900 },
+  ],
+  female: [
+    { id: 'croptop', label: '힙 크롭탑', price: 0 }, { id: 'y2k', label: 'Y2K 레더 자켓', price: 0 }, { id: 'hoodie', label: '스트릿 후디', price: 0 }, { id: 'blazer', label: '오버핏 블레이저', price: 0 },
+    { id: 'leopard_fur', label: '🐆 럭셔리 호피 퍼 크롭', price: 3900 }, { id: 'galaxy_sparkle', label: '🌌 갤럭시 스팽글 탑', price: 4500 }, { id: 'flame_street', label: '🔥 네온 플레임 자켓', price: 3500 },
+    { id: 'neon_camo', label: '🎨 네온 카모 크롭', price: 3900 }, { id: 'cyber_grid', label: '🌐 사이버 그리드 탑', price: 4200 }, { id: 'rainbow_wave', label: '🌈 레인보우 웨이브 탑', price: 4500 }, { id: 'gold_baroque', label: '👑 골드 바로크 자켓', price: 4900 },
+  ],
+};
+const BOT_OPT = {
+  male: [
+    { id: 'cargo', label: '와이드 카고 팬츠', price: 0 }, { id: 'slim', label: '슬림 데님', price: 0 }, { id: 'jogger', label: '조거 팬츠', price: 0 }, { id: 'shorts', label: '버뮤다 쇼츠', price: 0 },
+    { id: 'zebra_pants', label: '🦓 지브라 와이드 팬츠', price: 2900 }, { id: 'holo_cyber', label: '💎 홀로그램 체인 팬츠', price: 3500 },
+    { id: 'neon_camo_b', label: '🎨 네온 카모 팬츠', price: 3200 }, { id: 'cyber_grid_b', label: '🌐 사이버 그리드 팬츠', price: 3500 }, { id: 'rainbow_wave_b', label: '🌈 레인보우 웨이브 팬츠', price: 3800 }, { id: 'gold_baroque_b', label: '👑 골드 바로크 팬츠', price: 4200 },
+  ],
+  female: [
+    { id: 'skirt', label: '플리츠 미니스커트', price: 0 }, { id: 'cargo', label: '와이드 카고 팬츠', price: 0 }, { id: 'slim', label: '하이웨이스트 데님', price: 0 }, { id: 'shorts', label: '바이커 쇼츠', price: 0 },
+    { id: 'zebra_pants', label: '🦓 지브라 힙 팬츠', price: 2900 }, { id: 'holo_cyber', label: '💎 홀로그램 체인 스커트', price: 3500 },
+    { id: 'neon_camo_b', label: '🎨 네온 카모 팬츠', price: 3200 }, { id: 'cyber_grid_b', label: '🌐 사이버 그리드 팬츠', price: 3500 }, { id: 'rainbow_wave_b', label: '🌈 레인보우 웨이브 팬츠', price: 3800 }, { id: 'gold_baroque_b', label: '👑 골드 바로크 스커트', price: 4200 },
+  ],
+};
+const SHOE_OPT = [{ id: 'basic', label: '기본 스니커즈', price: 0 }, { id: 'led_neon', label: '⚡ LED 네온 솔 슈즈', price: 2500 }, { id: 'gold_wing', label: '🪽 골드 윙 럭셔리 슈즈', price: 3200 }];
+const FACE_OPT = [{ id: 'smile', label: '😊 기본 미소', price: 0 }, { id: 'wink', label: '😉 윙크 미소', price: 0 }, { id: 'laugh', label: '😄 함박 웃음', price: 0 }, { id: 'chic', label: '😐 시크 무표정', price: 0 }, { id: 'smirk', label: '😏 씩 웃기', price: 0 }, { id: 'sunglasses', label: '😎 기본 선글라스', price: 0 }, { id: 'heart_eyes', label: '😍 네온 하트 아이', price: 1900 }, { id: 'star_shades', label: '⭐ 골드 스타 선글라스', price: 2500 }, { id: 'cyber_mask', label: '🎭 LED 사이버 마스크', price: 2900 }];
+const H_COLS = ['#181820', '#5c3a21', '#d9b382', '#c83e6c', '#3c8ce7', '#e8e8f0'];
+const C_COLS = ['#1e1f26', '#f2f0eb', '#e64980', '#3b5bdb', '#2b8a3e', '#d4a373', '#7048e8', '#c92a2a'];
+const S_COLS = ['#f5f5f5', '#18181c', '#c92a2a', '#d4a373', '#1c3d7a', '#e64980', '#e8b878'];
+
+let unlocked = new Set();
+try { unlocked = new Set(JSON.parse(localStorage.getItem('pulse_unlocked_items_v2') || '[]')); } catch {}
+const defStyle = { gender: 'male', action: 'dance', hair: 'short', hairColor: '#181820', top: 'hoodie', topColor: '#1e1f26', bottom: 'cargo', bottomColor: '#3b5bdb', shoe: 'basic', shoeColor: '#f5f5f5', face: 'smile' };
+let playerStyle = { ...defStyle };
+try { const s = localStorage.getItem('pulse_player_style_v3'); if (s) playerStyle = { ...defStyle, ...JSON.parse(s) }; } catch {}
+let savedBackup = { ...playerStyle };
+
+const genUid = () => `#${Math.floor(10000 + Math.random() * 90000)}`;
+
+function buildFace(fg, type) {
+  fg.clear();
+  const blk = new THREE.MeshBasicMaterial({ color: 0x1a1a1a }), bls = new THREE.MeshBasicMaterial({ color: 0xff8ca3, transparent: true, opacity: 0.5 });
+
+  // 시티보이 시그니처 점눈 & 도톰한 눈썹 & 볼터치
+  const le = new THREE.Mesh(new THREE.SphereGeometry(0.045, 12, 12), blk); le.position.set(-0.11, 2.02, 0.385); fg.add(le);
+  const re = new THREE.Mesh(new THREE.SphereGeometry(0.045, 12, 12), blk); re.position.set(0.11, 2.02, 0.385); fg.add(re);
+  const lb = new THREE.Mesh(new THREE.BoxGeometry(0.11, 0.03, 0.02), blk); lb.rotation.z = -0.05; lb.position.set(-0.12, 2.13, 0.38); fg.add(lb);
+  const rb = new THREE.Mesh(new THREE.BoxGeometry(0.11, 0.03, 0.02), blk); rb.rotation.z = 0.05; rb.position.set(0.12, 2.13, 0.38); fg.add(rb);
+  [-0.2, 0.2].forEach((x) => { const b = new THREE.Mesh(new THREE.SphereGeometry(0.045, 12, 12), bls); b.scale.set(1.4, 0.65, 0.2); b.position.set(x, 1.91, 0.37); fg.add(b); });
+
+  if (type === 'heart_eyes') {
+    const pk = new THREE.MeshBasicMaterial({ color: 0xff2e93 });
+    fg.remove(le); fg.remove(re);
+    [-0.11, 0.11].forEach((x) => { const h = new THREE.Mesh(new THREE.OctahedronGeometry(0.055), pk); h.position.set(x, 2.02, 0.395); fg.add(h); });
+  } else if (type === 'wink') {
+    fg.remove(re);
+    const w = new THREE.Mesh(new THREE.TorusGeometry(0.045, 0.013, 8, 16, Math.PI), blk); w.position.set(0.11, 2.015, 0.392); fg.add(w);
+  } else if (type === 'chic') {
+    const m = new THREE.Mesh(new THREE.BoxGeometry(0.09, 0.018, 0.02), blk); m.position.set(0, 1.88, 0.395); fg.add(m);
+  } else if (type === 'laugh') {
+    const om = new THREE.Mesh(new THREE.CircleGeometry(0.065, 16, Math.PI, Math.PI), blk); om.position.set(0, 1.91, 0.396); fg.add(om);
+  } else if (type === 'smirk') {
+    const sm = new THREE.Mesh(new THREE.TorusGeometry(0.065, 0.014, 8, 16, Math.PI * 0.55), blk); sm.rotation.z = Math.PI * 1.25; sm.position.set(0.02, 1.91, 0.392); fg.add(sm);
+  } else {
+    const sm = new THREE.Mesh(new THREE.TorusGeometry(0.068, 0.015, 8, 20, Math.PI * 0.78), blk); sm.rotation.z = Math.PI * 1.11; sm.position.set(0, 1.915, 0.39); fg.add(sm);
+  }
+
+  if (type === 'sunglasses') {
+    const gm = new THREE.MeshStandardMaterial({ color: 0x0f0f13, roughness: 0.15, metalness: 0.7 });
+    [-0.11, 0.11].forEach((x) => { const l = new THREE.Mesh(new THREE.BoxGeometry(0.18, 0.11, 0.06), gm); l.position.set(x, 2.02, 0.395); fg.add(l); });
+    const br = new THREE.Mesh(new THREE.BoxGeometry(0.09, 0.025, 0.04), gm); br.position.set(0, 2.03, 0.395); fg.add(br);
+  } else if (type === 'star_shades') {
+    const gd = new THREE.MeshStandardMaterial({ color: 0xffd166, metalness: 0.9, roughness: 0.2 });
+    [-0.12, 0.12].forEach((x) => { const st = new THREE.Mesh(new THREE.CylinderGeometry(0.1, 0.1, 0.04, 5), gd); st.rotation.x = Math.PI / 2; st.position.set(x, 2.02, 0.4); fg.add(st); });
+    const br = new THREE.Mesh(new THREE.BoxGeometry(0.11, 0.025, 0.04), gd); br.position.set(0, 2.03, 0.4); fg.add(br);
+  } else if (type === 'cyber_mask') {
+    const m = new THREE.Mesh(new THREE.BoxGeometry(0.38, 0.18, 0.12), new THREE.MeshStandardMaterial({ color: 0x111218, metalness: 0.8 })); m.position.set(0, 1.88, 0.38); fg.add(m);
+    const l = new THREE.Mesh(new THREE.BoxGeometry(0.24, 0.035, 0.02), new THREE.MeshBasicMaterial({ color: 0x00f0ff })); l.position.set(0, 1.88, 0.445); fg.add(l);
+  }
+}
+
+function mkNick(text, isMe = false, gender = null) {
+  const c = document.createElement('canvas'); c.width = 512; c.height = 128;
+  const ctx = c.getContext('2d'), tex = new THREE.CanvasTexture(c);
+  tex.anisotropy = MAX_ANISO; tex.colorSpace = THREE.SRGBColorSpace;
+  const draw = (t, g = gender) => {
+    ctx.clearRect(0, 0, 512, 128);
+    ctx.fillStyle = isMe ? 'rgba(20,22,32,0.92)' : 'rgba(20,22,32,0.82)';
+    ctx.beginPath(); ctx.roundRect(28, 24, 456, 80, 40); ctx.fill();
+    if (isMe) {
+      ctx.strokeStyle = g === '여성' ? '#ff69b4' : g === '남성' ? '#60a5fa' : '#e8b878';
+      ctx.lineWidth = 6; ctx.stroke();
+    }
+    ctx.fillStyle = g === '여성' ? '#ff75b5' : g === '남성' ? '#60a5fa' : (isMe ? '#e8b878' : '#ffffff');
+    ctx.font = 'bold 42px sans-serif'; ctx.textAlign = 'center';
+    ctx.fillText(t, 256, 79); tex.needsUpdate = true;
+  };
+  draw(text, gender);
+  const s = new THREE.Sprite(new THREE.SpriteMaterial({ map: tex, transparent: true }));
+  s.scale.set(2.5, 0.62, 1); s.position.y = 3.0;
+  s.userData.updateNick = draw;
+  return s;
+}
+
+function buildAppearance(av, st) {
+  av.hairGroup.clear(); av.outfitAccGroup.clear(); av.shoeAccL.clear(); av.shoeAccR.clear();
+  const topCol = new THREE.Color(st.topColor), botCol = new THREE.Color(st.bottomColor), hairCol = new THREE.Color(st.hairColor), shoeCol = new THREE.Color(st.shoeColor || '#f5f5f5'), skinCol = new THREE.Color(0xf5cfb8);
+
+  av.torso.scale.set(st.gender === 'female' ? 0.88 : 1.02, st.top === 'croptop' ? 0.78 : 1.0, 0.94);
+  av.torso.position.y = st.top === 'croptop' ? 1.28 : 1.18;
+
+  const topPat = {
+    leopard_fur: 'leopard', galaxy_sparkle: 'galaxy', flame_street: 'flame',
+    neon_camo: 'neon_camo', cyber_grid: 'cyber_grid', rainbow_wave: 'rainbow_wave', gold_baroque: 'gold_baroque',
+  }[st.top] || null;
+
+  if (topPat) {
+    const tex = getPatternTex(topPat);
+    av.torso.material.map = av.leftArmMesh.material.map = av.rightArmMesh.material.map = tex;
+    av.torso.material.color.setHex(0xffffff); av.leftArmMesh.material.color.setHex(0xffffff); av.rightArmMesh.material.color.setHex(0xffffff);
+    if (st.top === 'leopard_fur') {
+      const fc = new THREE.Mesh(new THREE.TorusGeometry(0.28, 0.11, 10, 20), new THREE.MeshStandardMaterial({ map: tex, roughness: 0.88 }));
+      fc.rotation.x = Math.PI / 2; fc.position.y = 1.5; av.outfitAccGroup.add(fc);
+    }
+  } else {
+    av.torso.material.map = av.leftArmMesh.material.map = av.rightArmMesh.material.map = null;
+    av.torso.material.color.copy(topCol);
+    const bareArm = st.top === 'croptop' || st.top === 'techwear';
+    av.leftArmMesh.material.color.copy(bareArm ? skinCol : topCol);
+    av.rightArmMesh.material.color.copy(bareArm ? skinCol : topCol);
+    if (st.top === 'hoodie') {
+      const hd = new THREE.Mesh(new THREE.TorusGeometry(0.27, 0.095, 10, 18), new THREE.MeshStandardMaterial({ color: topCol, roughness: 0.82 }));
+      hd.rotation.x = Math.PI / 2.2; hd.position.set(0, 1.5, -0.1); av.outfitAccGroup.add(hd);
+    } else if (st.top === 'leather' || st.top === 'y2k' || st.top === 'blazer' || st.top === 'shirt') {
+      const tee = new THREE.Mesh(new THREE.BoxGeometry(0.22, 0.52, 0.12), new THREE.MeshStandardMaterial({ color: 0xf6f4ee, roughness: 0.82 }));
+      tee.position.set(0, 1.18, 0.24); av.outfitAccGroup.add(tee);
+    }
+  }
+  av.torso.material.needsUpdate = av.leftArmMesh.material.needsUpdate = av.rightArmMesh.material.needsUpdate = true;
+
+  const botPat = {
+    zebra_pants: 'zebra', holo_cyber: 'holo',
+    neon_camo_b: 'neon_camo', cyber_grid_b: 'cyber_grid', rainbow_wave_b: 'rainbow_wave', gold_baroque_b: 'gold_baroque',
+  }[st.bottom] || null;
+  const isSk = st.bottom === 'skirt' || ((st.bottom === 'holo_cyber' || st.bottom === 'gold_baroque_b') && st.gender === 'female');
+  const bare = isSk || st.bottom === 'shorts';
+  const lx = st.bottom === 'cargo' || st.bottom === 'zebra_pants' || st.bottom === 'neon_camo_b' ? 1.32 : st.bottom === 'jogger' ? 1.18 : 1.0;
+  av.leftLegMesh.scale.set(lx, 1, lx); av.rightLegMesh.scale.set(lx, 1, lx);
+
+  if (botPat && !bare) {
+    const tex = getPatternTex(botPat);
+    av.leftLegMesh.material.map = av.rightLegMesh.material.map = tex;
+    av.leftLegMesh.material.color.setHex(0xffffff); av.rightLegMesh.material.color.setHex(0xffffff);
+  } else {
+    av.leftLegMesh.material.map = av.rightLegMesh.material.map = null;
+    av.leftLegMesh.material.color.copy(bare ? skinCol : botCol);
+    av.rightLegMesh.material.color.copy(bare ? skinCol : botCol);
+  }
+  av.leftLegMesh.material.needsUpdate = av.rightLegMesh.material.needsUpdate = true;
+
+  if (isSk) {
+    const skMat = botPat ? new THREE.MeshStandardMaterial({ map: getPatternTex(botPat), roughness: 0.72 }) : new THREE.MeshStandardMaterial({ color: botCol, roughness: 0.8 });
+    const sk = new THREE.Mesh(new THREE.CylinderGeometry(0.3, 0.48, 0.42, 20), skMat);
+    sk.position.y = 0.74; av.outfitAccGroup.add(sk);
+  } else if (st.bottom === 'shorts') {
+    const sh = new THREE.Mesh(new THREE.CylinderGeometry(0.31, 0.34, 0.32, 18), new THREE.MeshStandardMaterial({ color: botCol, roughness: 0.8 }));
+    sh.position.y = 0.78; av.outfitAccGroup.add(sh);
+  }
+
+  av.leftShoe.material.color.copy(st.shoe === 'gold_wing' ? new THREE.Color(0xffd166) : shoeCol);
+  av.rightShoe.material.color.copy(st.shoe === 'gold_wing' ? new THREE.Color(0xffd166) : shoeCol);
+  if (st.shoe === 'led_neon') {
+    [av.shoeAccL, av.shoeAccR].forEach((sg) => {
+      const sl = new THREE.Mesh(new THREE.BoxGeometry(0.28, 0.05, 0.42), new THREE.MeshBasicMaterial({ color: 0x00f0ff }));
+      sl.position.set(0, -0.78, 0.06); sg.add(sl);
+    });
+  } else if (st.shoe === 'gold_wing') {
+    [av.shoeAccL, av.shoeAccR].forEach((sg, i) => {
+      const w = new THREE.Mesh(new THREE.BoxGeometry(0.05, 0.16, 0.24), new THREE.MeshBasicMaterial({ color: 0xfff3b0 }));
+      w.position.set(i === 0 ? -0.16 : 0.16, -0.66, -0.04); w.rotation.x = 0.4; sg.add(w);
+    });
+  }
+
+  buildFace(av.faceGroup, st.face);
+  const hMat = new THREE.MeshStandardMaterial({ color: hairCol, roughness: 0.82, metalness: 0.02 });
+  const cap = new THREE.Mesh(new THREE.SphereGeometry(0.43, 20, 16, 0, Math.PI * 2, 0, Math.PI * 0.46), hMat);
+  cap.position.y = 2.04; av.hairGroup.add(cap);
+
+  if (st.hair === 'dandy' || st.hair === 'bob') {
+    const b = new THREE.Mesh(new THREE.BoxGeometry(0.78, 0.46, 0.4), hMat); b.position.set(0, 1.92, -0.2); av.hairGroup.add(b);
+  } else if (st.hair === 'wolf' || st.hair === 'medium') {
+    const b = new THREE.Mesh(new THREE.BoxGeometry(0.8, 0.68, 0.38), hMat); b.position.set(0, 1.76, -0.22); av.hairGroup.add(b);
+  } else if (st.hair === 'long') {
+    const b = new THREE.Mesh(new THREE.BoxGeometry(0.82, 1.02, 0.32), hMat); b.position.set(0, 1.56, -0.24); av.hairGroup.add(b);
+  } else if (st.hair === 'pony') {
+    const p = new THREE.Mesh(new THREE.CapsuleGeometry(0.15, 0.5, 8, 12), hMat); p.position.set(0, 1.92, -0.44); p.rotation.x = 0.42; av.hairGroup.add(p);
+  } else if (st.hair === 'beanie') {
+    const bn = new THREE.Mesh(new THREE.SphereGeometry(0.44, 18, 14, 0, Math.PI * 2, 0, Math.PI * 0.52), new THREE.MeshStandardMaterial({ color: 0x1c1e24, roughness: 0.85 }));
+    bn.position.y = 2.1; av.hairGroup.add(bn);
+    const rim = new THREE.Mesh(new THREE.TorusGeometry(0.42, 0.065, 10, 24), new THREE.MeshStandardMaterial({ color: 0x15161b, roughness: 0.88 }));
+    rim.rotation.x = Math.PI / 2; rim.position.y = 2.12; av.hairGroup.add(rim);
+  } else if (st.hair === 'crown_hair') {
+    if (st.gender === 'female') {
+      const b = new THREE.Mesh(new THREE.BoxGeometry(0.82, 0.98, 0.32), new THREE.MeshStandardMaterial({ map: getPatternTex('holo'), roughness: 0.6 }));
+      b.position.set(0, 1.56, -0.24); av.hairGroup.add(b);
+    }
+    const cr = new THREE.Mesh(new THREE.CylinderGeometry(0.26, 0.22, 0.18, 6), new THREE.MeshStandardMaterial({ color: 0xffd166, metalness: 0.85, roughness: 0.25 }));
+    cr.position.y = 2.52; av.hairGroup.add(cr);
+  } else if (st.hair === 'neon_cyber') {
+    const hl = new THREE.Mesh(new THREE.TorusGeometry(0.44, 0.038, 10, 32), new THREE.MeshBasicMaterial({ color: 0x00f0ff }));
+    hl.rotation.x = Math.PI / 2.1; hl.position.y = 2.58; av.hairGroup.add(hl);
+  }
+
+  if (av.isMe) fpSleeveMat.color.copy(topPat ? new THREE.Color(0xe8b878) : topCol);
+}
+
+function createAvatar(nick, st, isMe = false, profile = null) {
+  const g = new THREE.Group(), rig = new THREE.Group(); g.add(rig);
+  const skinMat = new THREE.MeshStandardMaterial({ color: 0xf5cfb8, roughness: 0.78, metalness: 0.02 });
+
+  const lGeo = new THREE.CapsuleGeometry(0.115, 0.42, 8, 12);
+  const mkL = (x) => {
+    const pv = new THREE.Group(); pv.position.set(x, 0.82, 0);
+    const m = new THREE.Mesh(lGeo, new THREE.MeshStandardMaterial({ color: 0x22242e, roughness: 0.82 })); m.position.y = -0.32; pv.add(m);
+    const sh = new THREE.Mesh(new THREE.BoxGeometry(0.25, 0.16, 0.38), new THREE.MeshStandardMaterial({ color: 0xf5f5f5, roughness: 0.78 })); sh.position.set(0, -0.7, 0.06); pv.add(sh);
+    const sole = new THREE.Mesh(new THREE.BoxGeometry(0.27, 0.055, 0.41), new THREE.MeshStandardMaterial({ color: 0xffffff, roughness: 0.85 })); sole.position.set(0, -0.78, 0.06); pv.add(sole);
+    const sa = new THREE.Group(); pv.add(sa); rig.add(pv); return { pv, m, sh, sa };
+  };
+  const ll = mkL(-0.16), rl = mkL(0.16);
+
+  const torso = new THREE.Mesh(new THREE.CapsuleGeometry(0.31, 0.36, 10, 18), new THREE.MeshStandardMaterial({ color: 0x1e1f26, roughness: 0.82 }));
+  torso.position.y = 1.18; rig.add(torso);
+
+  const head = new THREE.Mesh(new THREE.SphereGeometry(0.41, 22, 22), skinMat);
+  head.position.y = 2.0; rig.add(head);
+  [-0.41, 0.41].forEach((ex) => {
+    const ear = new THREE.Mesh(new THREE.SphereGeometry(0.115, 14, 14), skinMat);
+    ear.scale.set(1.0, 1.0, 0.65); ear.position.set(ex, 1.98, -0.02); rig.add(ear);
+  });
+
+  const aGeo = new THREE.CapsuleGeometry(0.105, 0.34, 8, 12);
+  const mkA = (x) => {
+    const pv = new THREE.Group(); pv.position.set(x, 1.42, 0);
+    const m = new THREE.Mesh(aGeo, new THREE.MeshStandardMaterial({ color: 0x1e1f26, roughness: 0.82 })); m.position.y = -0.2; pv.add(m);
+    const hand = new THREE.Mesh(new THREE.SphereGeometry(0.105, 12, 12), skinMat); hand.position.y = -0.44; pv.add(hand);
+    rig.add(pv); return { pv, m };
+  };
+  const la = mkA(-0.43), ra = mkA(0.43);
+
+  const ck = new THREE.Mesh(new THREE.ConeGeometry(0.15, 0.26, 12), new THREE.MeshBasicMaterial({ color: 0xe8b878 })); ck.rotation.x = Math.PI; ck.position.set(0, -0.52, 0.16); ck.visible = false; ra.pv.add(ck);
+  const fg = new THREE.Group(), hg = new THREE.Group(), og = new THREE.Group(); rig.add(fg, hg, og);
+  const aura = new THREE.Mesh(new THREE.TorusGeometry(0.75, 0.04, 10, 32), new THREE.MeshBasicMaterial({ color: 0x00f0ff })); aura.rotation.x = Math.PI / 2; aura.position.y = 0.2; aura.visible = false; g.add(aura);
+  const nickSprite = mkNick(nick, isMe, profile?.gender || null);
+  g.add(nickSprite);
+
+  const av = { isMe, id: `u_${Math.random().toString(36).slice(2, 9)}`, name: nick, profile, nickSprite, group: g, rig, aura, torso, head, faceGroup: fg, hairGroup: hg, outfitAccGroup: og, leftArm: la.pv, rightArm: ra.pv, leftArmMesh: la.m, rightArmMesh: ra.m, leftLeg: ll.pv, rightLeg: rl.pv, leftLegMesh: ll.m, rightLegMesh: rl.m, leftShoe: ll.sh, rightShoe: rl.sh, shoeAccL: ll.sa, shoeAccR: rl.sa, cocktail: ck, action: st.action || 'dance', hasDrink: false, baseY: 0, phaseOffset: Math.random() * Math.PI * 2 };
+  buildAppearance(av, st);
+  return av;
+}
+
+const player = createAvatar(myNickname, playerStyle, true, myProfile);
+player.group.position.set(0, 0, 26); player.group.rotation.y = Math.PI; scene.add(player.group); controls.target.set(0, 1.5, 26);
+
+const MBTI_LIST = ['ENFP', 'ENFJ', 'ENTP', 'INFP', 'INFJ', 'ISFP', 'ESFP', 'ESTP', 'INTJ', 'ISTP'];
+const IDEAL_LIST = ['잘 웃고 대화 잘 통하는 분', '음악 취향이 비슷한 분', '유머 감각 있고 다정한 분', '같이 드라이브 즐기는 분', '센스 있고 배려심 깊은 분'];
+const INTEREST_LIST = ['EDM · 힙합 · 와인바', '헬스 · 카페투어 · 여행', '드라이브 · 맛집 · 사진', '페스티벌 · 칵테일 · 전시회', '러닝 · 음악감상 · 쇼핑'];
+const STATUS_LIST = ['💬 조용히 대화할 분', '🔥 신나게 같이 춤출 분', '🏎️ 광장 드라이브 갈 분', '🍾 VIP 테이블 같이 놀 분'];
+
+function mkNpcProfile(name, gender) {
+  return {
+    uid: genUid(),
+    name,
+    age: 22 + Math.floor(Math.random() * 10),
+    gender: gender === 'female' ? '여성' : '남성',
+    mbti: MBTI_LIST[Math.floor(Math.random() * MBTI_LIST.length)],
+    ideal: IDEAL_LIST[Math.floor(Math.random() * IDEAL_LIST.length)],
+    interest: INTEREST_LIST[Math.floor(Math.random() * INTEREST_LIST.length)],
+    status: STATUS_LIST[Math.floor(Math.random() * STATUS_LIST.length)],
+  };
+}
+function rndNpcStyle() {
+  const g = Math.random() > 0.5 ? 'male' : 'female';
+  return { gender: g, hair: HAIR_OPT[g][Math.floor(Math.random() * 4)].id, hairColor: H_COLS[Math.floor(Math.random() * 6)], top: TOP_OPT[g][Math.floor(Math.random() * 4)].id, topColor: C_COLS[Math.floor(Math.random() * 8)], bottom: BOT_OPT[g][Math.floor(Math.random() * 4)].id, bottomColor: C_COLS[Math.floor(Math.random() * 8)], shoe: 'basic', shoeColor: S_COLS[Math.floor(Math.random() * 7)], face: 'smile' };
+}
+
+const plazaNpcs = [];
+[[-26, -10], [-40, -10], [26, -10], [40, -10], [-8, -14], [8, -14]].forEach(([x, z], i) => {
+  const st = rndNpcStyle(), nm = genNick();
+  const n = createAvatar(nm, st, false, mkNpcProfile(nm, st.gender));
+  n.group.position.set(x, 0, z); n.action = i % 2 === 0 ? 'wave' : 'dance';
+  if (blockedUsers.has(nm)) n.group.visible = false;
+  plazaGroup.add(n.group); plazaNpcs.push(n);
+});
+
+const dj1 = createAvatar('DJ ASTER', { gender: 'male', hair: 'beanie', hairColor: '#181820', top: 'galaxy_sparkle', topColor: '#1e1f26', bottom: 'cargo', bottomColor: '#1e1f26', shoe: 'led_neon', shoeColor: '#f5f5f5', face: 'star_shades' }, false, mkNpcProfile('DJ ASTER', 'male'));
+dj1.group.position.set(0, 1.4, -29.2); dj1.baseY = 1.4; dj1.action = 'handsup'; club1Group.add(dj1.group);
+const club1Npcs = [dj1];
+for (let i = 0; i < 12; i++) {
+  const st = rndNpcStyle(), nm = genNick();
+  const n = createAvatar(nm, st, false, mkNpcProfile(nm, st.gender));
+  const a = (i / 12) * Math.PI * 2, r = 6 + Math.random() * 8;
+  n.group.position.set(Math.cos(a) * r, 0, Math.sin(a) * r - 5); n.group.lookAt(0, 0, -29);
+  if (blockedUsers.has(nm)) n.group.visible = false;
+  club1Group.add(n.group); club1Npcs.push(n);
+}
+
+const dj2 = createAvatar('DJ NOIR', { gender: 'female', hair: 'crown_hair', hairColor: '#d9b382', top: 'leopard_fur', topColor: '#1e1f26', bottom: 'holo_cyber', bottomColor: '#1e1f26', shoe: 'gold_wing', shoeColor: '#e8b878', face: 'smile' }, false, mkNpcProfile('DJ NOIR', 'female'));
+dj2.group.position.set(0, 1.2, 0); dj2.baseY = 1.2; dj2.action = 'handsup'; club2Group.add(dj2.group);
+const club2Npcs = [dj2];
+for (let i = 0; i < 12; i++) {
+  const st = rndNpcStyle(), nm = genNick();
+  const n = createAvatar(nm, st, false, mkNpcProfile(nm, st.gender));
+  const a = (i / 12) * Math.PI * 2, r = 9.5 + Math.random() * 4.5;
+  n.group.position.set(Math.cos(a) * r, 0, Math.sin(a) * r); n.group.lookAt(0, 0, 0);
+  if (blockedUsers.has(nm)) n.group.visible = false;
+  club2Group.add(n.group); club2Npcs.push(n);
+}
+
+const passengerBuddy = createAvatar('VIP 동승자', { gender: 'female', hair: 'long', hairColor: '#d9b382', top: 'leopard_fur', topColor: '#ff2e93', bottom: 'skirt', bottomColor: '#1e1f26', shoe: 'gold_wing', shoeColor: '#ffd166', face: 'wink' });
+passengerBuddy.group.visible = false; plazaGroup.add(passengerBuddy.group);
+let hasPassenger = false;
+// === PART 2 끝 ===

@@ -1,0 +1,388 @@
+{
+  "entities": {
+    "UserAccount": {
+      "title": "UserAccount",
+      "description": "Private owner-only cloud save for a Village player (profile, PII, style, unlocked items, club passes, blocked list, and coin wallet).",
+      "type": "object",
+      "properties": {
+        "ownerId": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 128,
+          "pattern": "^[a-zA-Z0-9_\\-]+$",
+          "description": "Firebase Auth UID of the account owner (immutable)."
+        },
+        "gameUid": {
+          "type": "string",
+          "minLength": 2,
+          "maxLength": 16,
+          "description": "In-game player tag such as #37815."
+        },
+        "nickname": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 24,
+          "description": "Display nickname inside the 3D villages."
+        },
+        "age": {
+          "type": "number",
+          "description": "User age between 14 and 100."
+        },
+        "gender": {
+          "type": "string",
+          "enum": ["남성", "여성"],
+          "description": "Avatar gender."
+        },
+        "mbti": {
+          "type": "string",
+          "minLength": 2,
+          "maxLength": 8,
+          "description": "MBTI personality tag."
+        },
+        "ideal": {
+          "type": "string",
+          "maxLength": 60,
+          "description": "Ideal partner description."
+        },
+        "interest": {
+          "type": "string",
+          "maxLength": 80,
+          "description": "Interests summary."
+        },
+        "status": {
+          "type": "string",
+          "maxLength": 60,
+          "description": "Short status line."
+        },
+        "address": {
+          "type": "string",
+          "maxLength": 40,
+          "description": "Optional user region/city (PII - owner-only)."
+        },
+        "oneLiner": {
+          "type": "string",
+          "maxLength": 80,
+          "description": "Profile one-line bio."
+        },
+        "email": {
+          "type": "string",
+          "format": "email",
+          "maxLength": 120,
+          "description": "Google account email (PII - owner-only)."
+        },
+        "style": {
+          "type": "object",
+          "description": "Current avatar appearance style map."
+        },
+        "unlocked": {
+          "type": "array",
+          "description": "Bounded list (max 160) of unlocked cosmetic, action, and vehicle item IDs."
+        },
+        "ownedPasses": {
+          "type": "object",
+          "description": "Map of owned club passes."
+        },
+        "blockedUsers": {
+          "type": "array",
+          "description": "Bounded list (max 100) of blocked user identifiers."
+        },
+        "wallet": {
+          "type": "object",
+          "description": "Coin balance, daily earned cap, free item vouchers, and unlocked DM UIDs."
+        },
+        "createdAt": {
+          "type": "string",
+          "format": "date-time",
+          "description": "Server timestamp of account creation (immutable)."
+        },
+        "updatedAt": {
+          "type": "string",
+          "format": "date-time",
+          "description": "Server timestamp of last cloud sync."
+        }
+      },
+      "required": [
+        "ownerId",
+        "gameUid",
+        "nickname",
+        "age",
+        "gender",
+        "mbti",
+        "ideal",
+        "interest",
+        "status",
+        "address",
+        "oneLiner",
+        "email",
+        "style",
+        "unlocked",
+        "ownedPasses",
+        "blockedUsers",
+        "wallet",
+        "createdAt",
+        "updatedAt"
+      ]
+    },
+    "FriendEntry": {
+      "title": "FriendEntry",
+      "description": "A saved friend entry inside a user's private friends subcollection.",
+      "type": "object",
+      "properties": {
+        "ownerId": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 128,
+          "pattern": "^[a-zA-Z0-9_\\-]+$",
+          "description": "Owner Firebase UID (immutable)."
+        },
+        "friendUid": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 32,
+          "description": "Friend's in-game UID."
+        },
+        "name": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 24,
+          "description": "Friend display name."
+        },
+        "age": {
+          "type": "number",
+          "description": "Friend age."
+        },
+        "gender": {
+          "type": "string",
+          "enum": ["남성", "여성"],
+          "description": "Friend gender."
+        },
+        "mbti": {
+          "type": "string",
+          "maxLength": 8,
+          "description": "Friend MBTI."
+        },
+        "ideal": {
+          "type": "string",
+          "maxLength": 60,
+          "description": "Friend ideal description."
+        },
+        "interest": {
+          "type": "string",
+          "maxLength": 80,
+          "description": "Friend interest summary."
+        },
+        "oneLiner": {
+          "type": "string",
+          "maxLength": 80,
+          "description": "Friend one-liner bio."
+        },
+        "createdAt": {
+          "type": "string",
+          "format": "date-time",
+          "description": "Server timestamp when friend was added (immutable)."
+        },
+        "updatedAt": {
+          "type": "string",
+          "format": "date-time",
+          "description": "Server timestamp of last update."
+        }
+      },
+      "required": [
+        "ownerId",
+        "friendUid",
+        "name",
+        "age",
+        "gender",
+        "mbti",
+        "ideal",
+        "interest",
+        "oneLiner",
+        "createdAt",
+        "updatedAt"
+      ]
+    },
+    "CoinTransaction": {
+      "title": "CoinTransaction",
+      "description": "Immutable coin transaction ledger record inside a user's transactions subcollection.",
+      "type": "object",
+      "properties": {
+        "ownerId": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 128,
+          "pattern": "^[a-zA-Z0-9_\\-]+$",
+          "description": "Owner Firebase UID."
+        },
+        "delta": {
+          "type": "number",
+          "description": "Signed coin change amount."
+        },
+        "balanceAfter": {
+          "type": "number",
+          "description": "Resulting coin balance after this transaction."
+        },
+        "label": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 100,
+          "description": "Human-readable transaction reason."
+        },
+        "category": {
+          "type": "string",
+          "enum": ["bonus", "charge", "shop", "vip", "fish", "reward", "other"],
+          "description": "Transaction category."
+        },
+        "createdAt": {
+          "type": "string",
+          "format": "date-time",
+          "description": "Server timestamp of transaction creation."
+        }
+      },
+      "required": [
+        "ownerId",
+        "delta",
+        "balanceAfter",
+        "label",
+        "category",
+        "createdAt"
+      ]
+    },
+    "PublicProfile": {
+      "title": "PublicProfile",
+      "description": "Non-PII public village player card readable by signed-in members via direct get.",
+      "type": "object",
+      "properties": {
+        "ownerId": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 128,
+          "pattern": "^[a-zA-Z0-9_\\-]+$",
+          "description": "Owner Firebase UID (immutable)."
+        },
+        "gameUid": {
+          "type": "string",
+          "minLength": 2,
+          "maxLength": 16,
+          "description": "In-game player tag."
+        },
+        "nickname": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 24,
+          "description": "Public nickname."
+        },
+        "gender": {
+          "type": "string",
+          "enum": ["남성", "여성"],
+          "description": "Avatar gender."
+        },
+        "mbti": {
+          "type": "string",
+          "maxLength": 8,
+          "description": "MBTI tag."
+        },
+        "oneLiner": {
+          "type": "string",
+          "maxLength": 80,
+          "description": "Short public intro."
+        },
+        "createdAt": {
+          "type": "string",
+          "format": "date-time",
+          "description": "Server creation timestamp (immutable)."
+        },
+        "updatedAt": {
+          "type": "string",
+          "format": "date-time",
+          "description": "Server update timestamp."
+        }
+      },
+      "required": [
+        "ownerId",
+        "gameUid",
+        "nickname",
+        "gender",
+        "mbti",
+        "oneLiner",
+        "createdAt",
+        "updatedAt"
+      ]
+    },
+    "UserReport": {
+      "title": "UserReport",
+      "description": "Write-only abuse report submitted by verified users; readable only by the service operator.",
+      "type": "object",
+      "properties": {
+        "reporterId": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 128,
+          "pattern": "^[a-zA-Z0-9_\\-]+$",
+          "description": "Firebase Auth UID of the reporting user."
+        },
+        "reporterGameUid": {
+          "type": "string",
+          "maxLength": 16,
+          "description": "In-game UID of the reporting user."
+        },
+        "targetName": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 24,
+          "description": "Reported user nickname."
+        },
+        "reason": {
+          "type": "string",
+          "enum": ["욕설 / 비하 표현", "부적절한 만남 유도", "도배 / 스팸", "기타 불쾌한 행위"],
+          "description": "Selected report category."
+        },
+        "detail": {
+          "type": "string",
+          "maxLength": 400,
+          "description": "Optional report detail."
+        },
+        "status": {
+          "type": "string",
+          "enum": ["open", "reviewed", "resolved"],
+          "description": "Moderation workflow status."
+        },
+        "createdAt": {
+          "type": "string",
+          "format": "date-time",
+          "description": "Server timestamp when report was submitted."
+        }
+      },
+      "required": [
+        "reporterId",
+        "reporterGameUid",
+        "targetName",
+        "reason",
+        "detail",
+        "status",
+        "createdAt"
+      ]
+    }
+  },
+  "firestore": {
+    "/users/{userId}": {
+      "schema": { "$ref": "#/entities/UserAccount" },
+      "description": "Private owner-only account state (profile, PII, style, inventory, wallet)."
+    },
+    "/users/{userId}/friends/{friendDocId}": {
+      "schema": { "$ref": "#/entities/FriendEntry" },
+      "description": "Subcollection of saved friends belonging to userId."
+    },
+    "/users/{userId}/transactions/{txId}": {
+      "schema": { "$ref": "#/entities/CoinTransaction" },
+      "description": "Append-only ledger of coin charges, purchases, and rewards belonging to userId."
+    },
+    "/publicProfiles/{userId}": {
+      "schema": { "$ref": "#/entities/PublicProfile" },
+      "description": "Non-PII public village player card for signed-in direct lookups."
+    },
+    "/reports/{reportId}": {
+      "schema": { "$ref": "#/entities/UserReport" },
+      "description": "User abuse reports writable by verified members and readable only by the service operator."
+    }
+  }
+}

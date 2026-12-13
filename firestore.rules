@@ -27,10 +27,7 @@ service cloud.firestore {
     }
 
     function isVerifiedUser() {
-      return isSignedIn() && (
-        request.auth.token.email_verified == true
-        || (request.auth.token.phone_number is string && request.auth.token.phone_number.size() >= 8)
-      );
+      return isSignedIn() && request.auth.token.email_verified == true;
     }
 
     function isAdmin() {
@@ -59,6 +56,14 @@ service cloud.firestore {
       return arr is list
         && arr.size() <= maxLen
         && (arr.size() == 0 || (arr[0] is string && arr[0].size() <= 64));
+    }
+
+    function isValidPhotosList(arr) {
+      return arr is list
+        && arr.size() <= 3
+        && (arr.size() < 1 || (arr[0] is string && arr[0].size() <= 60000))
+        && (arr.size() < 2 || (arr[1] is string && arr[1].size() <= 60000))
+        && (arr.size() < 3 || (arr[2] is string && arr[2].size() <= 60000));
     }
 
     function isValidStyleMap(st) {
@@ -115,7 +120,7 @@ service cloud.firestore {
         && data.keys().hasOnly([
           'ownerId', 'gameUid', 'nickname', 'age', 'gender', 'mbti',
           'ideal', 'interest', 'status', 'address', 'oneLiner', 'email',
-          'style', 'unlocked', 'ownedPasses', 'blockedUsers', 'wallet',
+          'photos', 'style', 'unlocked', 'ownedPasses', 'blockedUsers', 'wallet',
           'createdAt', 'updatedAt'
         ])
         && isValidId(data.ownerId)
@@ -123,6 +128,7 @@ service cloud.firestore {
         && data.ownerId == request.auth.uid
         && isValidGameUid(data.gameUid)
         && isValidString(data.nickname, 1, 24)
+        && (isAdmin() || data.nickname != '관리자')
         // Service Policy: Adult 19+ lounge (19..80)
         && data.age is number && data.age >= 19 && data.age <= 80
         && (data.gender == '남성' || data.gender == '여성')
@@ -134,6 +140,7 @@ service cloud.firestore {
         && isValidString(data.oneLiner, 0, 80)
         && isValidString(data.email, 0, 120)
         && (data.email == '' || data.email == request.auth.token.email)
+        && (!('photos' in data) || isValidPhotosList(data.photos))
         && isValidStyleMap(data.style)
         && isValidStringList(data.unlocked, 160)
         && data.ownedPasses is map && data.ownedPasses.size() <= 40
@@ -191,16 +198,18 @@ service cloud.firestore {
         ])
         && data.keys().hasOnly([
           'ownerId', 'gameUid', 'nickname', 'gender', 'mbti', 'oneLiner',
-          'createdAt', 'updatedAt'
+          'photos', 'createdAt', 'updatedAt'
         ])
         && isValidId(data.ownerId)
         && data.ownerId == userId
         && data.ownerId == request.auth.uid
         && isValidGameUid(data.gameUid)
         && isValidString(data.nickname, 1, 24)
+        && (isAdmin() || data.nickname != '관리자')
         && (data.gender == '남성' || data.gender == '여성')
         && isValidString(data.mbti, 0, 8)
         && isValidString(data.oneLiner, 0, 80)
+        && (!('photos' in data) || isValidPhotosList(data.photos))
         && data.createdAt is timestamp
         && data.updatedAt is timestamp;
     }
@@ -246,14 +255,19 @@ service cloud.firestore {
         && incoming().ownerId == existing().ownerId
         && incoming().createdAt == existing().createdAt
         && incoming().updatedAt == request.time
-        // Service Policy anti-tamper guard: block arbitrary single-write coin/voucher inflation
-        && incoming().wallet.balance <= existing().wallet.balance + 3500000
-        && incoming().wallet.freeItemTickets <= existing().wallet.freeItemTickets + 5
+        // Service Policy anti-tamper guard: block arbitrary single-write coin/voucher inflation (admins exempt)
         && (
-          // Action: Update profile details
+          isAdmin()
+          || (
+            incoming().wallet.balance <= existing().wallet.balance + 3500000
+            && incoming().wallet.freeItemTickets <= existing().wallet.freeItemTickets + 5
+          )
+        )
+        && (
+          // Action: Update profile details & photos
           incoming().diff(existing()).affectedKeys().hasOnly([
             'gameUid', 'nickname', 'age', 'gender', 'mbti', 'ideal',
-            'interest', 'status', 'address', 'oneLiner', 'email', 'updatedAt'
+            'interest', 'status', 'address', 'oneLiner', 'email', 'photos', 'updatedAt'
           ])
           // Action: Sync game state (style, unlocked inventory, passes, blocked list, wallet)
           || incoming().diff(existing()).affectedKeys().hasOnly([
@@ -262,7 +276,7 @@ service cloud.firestore {
           // Action: Full verified cloud save sync
           || incoming().diff(existing()).affectedKeys().hasOnly([
             'gameUid', 'nickname', 'age', 'gender', 'mbti', 'ideal',
-            'interest', 'status', 'address', 'oneLiner', 'email',
+            'interest', 'status', 'address', 'oneLiner', 'email', 'photos',
             'style', 'unlocked', 'ownedPasses', 'blockedUsers', 'wallet', 'updatedAt'
           ])
         );
@@ -347,7 +361,7 @@ service cloud.firestore {
         && incoming().createdAt == existing().createdAt
         && incoming().updatedAt == request.time
         && incoming().diff(existing()).affectedKeys().hasOnly([
-          'gameUid', 'nickname', 'gender', 'mbti', 'oneLiner', 'updatedAt'
+          'gameUid', 'nickname', 'gender', 'mbti', 'oneLiner', 'photos', 'updatedAt'
         ]);
 
       allow delete: if isVerifiedOwner(userId) && isValidId(userId);

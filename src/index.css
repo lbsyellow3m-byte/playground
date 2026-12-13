@@ -4543,4 +4543,152 @@ textarea {
   transform: translateY(2px);
 }
 
+/* Clean PLAY GROUND Entry Card */
+.entry-card-clean {
+  max-width: 400px;
+  padding: 36px 28px 26px;
+}
+
+.entry-logo-wrap {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 10px;
+  margin-bottom: 14px;
+}
+
+.entry-logo-mark {
+  width: 62px;
+  height: 62px;
+  border-radius: 20px;
+  background: linear-gradient(135deg, #16a34a, #0ea5e9);
+  color: #ffffff;
+  font-family: "Jua", "Nunito", sans-serif;
+  font-size: 28px;
+  font-weight: 900;
+  letter-spacing: 0.04em;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  box-shadow: 0 5px 0 #15803d, 0 12px 24px rgba(22, 163, 74, 0.28);
+}
+
+.entry-brand-title {
+  font-family: "Jua", "Nunito", sans-serif;
+  font-size: 36px !important;
+  letter-spacing: 0.06em !important;
+  margin-bottom: 0 !important;
+  color: var(--ink-main);
+}
+
+.entry-choice-simple {
+  display: flex;
+  flex-direction: column;
+  gap: 12px;
+  margin-top: 16px;
+}
+
+.entry-google-main {
+  width: 100%;
+  padding: 14px 18px;
+  font-size: 15px;
+}
+
+.entry-admin-row {
+  margin-top: 16px;
+  display: flex;
+  justify-content: center;
+}
+
+.entry-admin-link {
+  background: transparent;
+  border: none;
+  color: #7c8594;
+  font-size: 12.5px;
+  font-weight: 800;
+  text-decoration: underline;
+  cursor: pointer;
+  padding: 4px 8px;
+}
+
+.entry-admin-link:hover {
+  color: #1f2937;
+}
+
+.admin-login-form {
+  display: flex;
+  flex-direction: column;
+  gap: 12px;
+}
+
+/* Explicit Vehicle Ride Request Banner */
+.ride-req-card {
+  top: 168px;
+  border-color: #0ea5e9;
+  box-shadow: 0 6px 0 #0284c7, 0 18px 34px rgba(2, 132, 199, 0.25);
+}
+
+/* Real-Time 1:1 DM Notification Banner */
+.dm-notify-banner {
+  position: fixed;
+  top: 76px;
+  left: 50%;
+  transform: translateX(-50%);
+  z-index: 68;
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  max-width: min(440px, calc(100vw - 28px));
+  padding: 11px 16px;
+  border-radius: 22px;
+  border: 3px solid #38bdf8;
+  background: #ffffff;
+  color: var(--ink-main);
+  box-shadow: 0 6px 0 #0284c7, 0 16px 32px rgba(14, 165, 233, 0.28);
+  cursor: pointer;
+  text-align: left;
+}
+
+.dm-notify-tag {
+  flex-shrink: 0;
+  padding: 4px 10px;
+  border-radius: 12px;
+  background: #0ea5e9;
+  color: #ffffff;
+  font-size: 11px;
+  font-weight: 900;
+}
+
+.dm-notify-body {
+  display: flex;
+  flex-direction: column;
+  min-width: 0;
+  flex: 1;
+}
+
+.dm-notify-body strong {
+  font-size: 13.5px;
+  font-weight: 900;
+  color: var(--ink-main);
+}
+
+.dm-notify-body span {
+  font-size: 12.5px;
+  color: var(--ink-sub);
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+.dm-notify-cta {
+  flex-shrink: 0;
+  padding: 6px 12px;
+  border-radius: 14px;
+  background: #e0f2fe;
+  color: #0369a1;
+  font-size: 12px;
+  font-weight: 900;
+}
+
+
 

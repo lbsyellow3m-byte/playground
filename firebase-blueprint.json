@@ -70,6 +70,10 @@
           "maxLength": 120,
           "description": "Google account email (PII - owner-only)."
         },
+        "photos": {
+          "type": "array",
+          "description": "Bounded list (max 3) of compressed JPEG profile thumbnail data URLs (each <= 60000 chars)."
+        },
         "style": {
           "type": "object",
           "description": "Current avatar appearance style map."
@@ -285,6 +289,10 @@
           "type": "string",
           "maxLength": 80,
           "description": "Short public intro."
+        },
+        "photos": {
+          "type": "array",
+          "description": "Bounded list (max 3) of compressed JPEG profile thumbnail data URLs (each <= 60000 chars)."
         },
         "createdAt": {
           "type": "string",

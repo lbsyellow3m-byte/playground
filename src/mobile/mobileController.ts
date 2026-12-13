@@ -135,7 +135,7 @@ export function createMobileController(deps: MobileControllerDeps): MobileContro
   const mobileTouchControlsEl = byId('mobile-touch-controls');
   const joyZoneEl = byId('mobile-joystick-zone');
   const joyKnobEl = byId('mobile-joystick-knob');
-  const desktopJoySideBtn = byId('btn-joystick-side-toggle');
+  const desktopJoySideBtn = document.getElementById('btn-joystick-side-toggle');
 
   const mobileChatBtn = byId('btn-mobile-chat');
   const mobileMenuBtn = byId('btn-mobile-menu');
@@ -195,7 +195,9 @@ export function createMobileController(deps: MobileControllerDeps): MobileContro
     joystickSide = side;
     mobileTouchControlsEl.classList.toggle('side-left', side === 'left');
     mobileTouchControlsEl.classList.toggle('side-right', side === 'right');
-    desktopJoySideBtn.textContent = side === 'left' ? '조이스틱: 왼쪽' : '조이스틱: 오른쪽';
+    if (desktopJoySideBtn) {
+      desktopJoySideBtn.textContent = side === 'left' ? '조이스틱: 왼쪽' : '조이스틱: 오른쪽';
+    }
     if (persist) {
       try {
         localStorage.setItem(JOY_SIDE_STORAGE_KEY, side);
@@ -209,15 +211,17 @@ export function createMobileController(deps: MobileControllerDeps): MobileContro
   syncDeviceModeAttr();
   addEv(window, 'resize', syncDeviceModeAttr);
 
-  addEv(desktopJoySideBtn, 'click', () => {
-    const nextSide = joystickSide === 'right' ? 'left' : 'right';
-    applyJoystickSide(nextSide, true);
-    showToast(
-      nextSide === 'left'
-        ? '조이스틱 위치를 왼쪽 하단(왼손잡이)으로 변경했습니다.'
-        : '조이스틱 위치를 오른쪽 하단(기본)으로 변경했습니다.'
-    );
-  });
+  if (desktopJoySideBtn) {
+    addEv(desktopJoySideBtn, 'click', () => {
+      const nextSide = joystickSide === 'right' ? 'left' : 'right';
+      applyJoystickSide(nextSide, true);
+      showToast(
+        nextSide === 'left'
+          ? '조이스틱 위치를 왼쪽 하단(왼손잡이)으로 변경했습니다.'
+          : '조이스틱 위치를 오른쪽 하단(기본)으로 변경했습니다.'
+      );
+    });
+  }
 
   function resetJoystick() {
     joyPointerId = null;
@@ -448,19 +452,11 @@ export function createMobileController(deps: MobileControllerDeps): MobileContro
         });
       } else {
         items.push({
-          title: '기존 회원 로그인',
-          sub: '휴대폰 번호 인증으로 바로 로그인',
+          title: '구글 계정 로그인',
+          sub: '로그인 시 실시간 클라우드 저장 · 첫 가입 5,000 C 지급',
           onClick: () => {
             closeMobileMenu();
             deps.onOpenLogin();
-          },
-        });
-        items.push({
-          title: '신규 회원가입',
-          sub: '첫 가입 5,000 C 지급 · 친구/1:1 대화 해금',
-          onClick: () => {
-            closeMobileMenu();
-            deps.onOpenSignup();
           },
         });
       }

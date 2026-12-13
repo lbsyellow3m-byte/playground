@@ -11,18 +11,14 @@ import {
 } from '../mobile/mobileController';
 import {
   appendCloudCoinTransaction,
-  clearPhoneAuthSession,
-  formatPhoneAuthError,
+  getCurrentUserIdToken,
   loadCloudAccount,
-  maskKoreanPhone,
   saveCloudAccount,
-  sendFirebasePhoneOtp,
   signInWithGoogle,
   signOutGoogle,
   submitUserReport,
   subscribeAuth,
   syncCloudFriends,
-  verifyFirebasePhoneOtp,
   type CloudAccountSnapshot,
 } from '../firebase/cloudSync';
 import {
@@ -30,8 +26,6 @@ import {
   buildAppearance,
   createAvatar,
   disposeAvatar,
-  mkNpcProfile,
-  rndNpcStyle,
   type AvatarInstance,
 } from './avatar';
 import {
@@ -40,7 +34,6 @@ import {
   AFK_WARN_MS,
   ARM_ARENA_EXIT_SPAWN,
   ARM_ARENA_RING_POS,
-  ARM_NPC_TIERS,
   BG_PAUSE_MS,
   BOT_OPT,
   C_COLS,
@@ -80,10 +73,10 @@ import {
   getFishSpecies,
   getVillageConfig,
   hasBadWord,
+  isReservedAdminNickname,
   pickRandomFishSpecies,
-  type ArmNpcDifficulty,
-  type ArmNpcTierSpec,
   type BenchInfo,
+  type BenchOccupancy,
   type CaughtFishRecord,
   type CheckoutItem,
   type ClubTableInfo,
@@ -223,6 +216,8 @@ export function initVillageApp(rootEl: HTMLElement, canvasMount: HTMLElement): (
     myProfile = null;
   }
   let isMember = !!myProfile;
+  let isAdminUser = false;
+  let adminBearerToken = '';
   let myNick = myProfile ? myProfile.name : genNick();
 
   // Firebase Cloud Sync State (Quota-Safe Debounced Sync)
@@ -238,7 +233,6 @@ export function initVillageApp(rootEl: HTMLElement, canvasMount: HTMLElement): (
   let cloudHydrating = false;
   let cloudWalletPassiveSec = 0;
   let pendingEnterAfterGoogle = false;
-  let phoneSignupPendingForm = false;
 
   async function flushCloudAccountSync(): Promise<void> {
     if (!firebaseUserUid || !isMember || !myProfile || cloudHydrating) return;
@@ -345,10 +339,10 @@ export function initVillageApp(rootEl: HTMLElement, canvasMount: HTMLElement): (
     scheduleCloudSync(2000);
   };
   const FREE_KEYS = new Set(['idle', 'dance', 'handsup', 'wave', 'none']);
-  const hasUnlocked = (key: string): boolean => FREE_KEYS.has(key) || (isMember && unlocked.has(key));
+  const hasUnlocked = (key: string): boolean => isAdminUser || FREE_KEYS.has(key) || (isMember && unlocked.has(key));
 
   function sanitizeStyleForGuest(st: PlayerStyle): PlayerStyle {
-    if (isMember) return { ...st };
+    if (isMember || isAdminUser) return { ...st };
     const firstFree = (list: OptionItem[], cur: string) => {
       const f = list.find((o) => o.id === cur);
       if (f && f.price === 0) return cur;
@@ -517,6 +511,9 @@ export function initVillageApp(rootEl: HTMLElement, canvasMount: HTMLElement): (
   } | null = null;
 
   let curSeat: { pos: THREE.Vector3; look: THREE.Vector3; label: string; isVip?: boolean; tag?: string } | null = null;
+  const remoteBenches = new Map<string, BenchOccupancy>();
+  let mySeatedBenchId: string | null = null;
+  let mySeatedBenchSeatIdx = 0;
   let ridingVeh: VehicleInfo | null = null;
   let passengerVeh: VehicleInfo | null = null;
   let activeInteract: ActiveInteract | null = null;
@@ -524,7 +521,6 @@ export function initVillageApp(rootEl: HTMLElement, canvasMount: HTMLElement): (
   let mySessionId = `local_${Math.random().toString(36).slice(2, 10)}`;
   let nearbyOtherVeh: VehicleInfo | null = null;
   let incomingRideReq: IncomingRideRequest | null = null;
-  let pendingDemoRide = false;
   const approvedVehicleIds = new Set<string>();
 
   interface IncomingTableRequest {
@@ -538,6 +534,11 @@ export function initVillageApp(rootEl: HTMLElement, canvasMount: HTMLElement): (
   let mySeatedTable: { club: 'club1' | 'club2'; tableId: string; seatIdx: number } | null = null;
   let nearbyOtherTable: ClubTableOccupancy | null = null;
   let incomingTableReq: IncomingTableRequest | null = null;
+
+  let dmUnreadMap: Record<string, number> = {};
+  let pendingDmRequest: { reqId: string; fromUid: string; fromName: string; fromProfile: UserProfile } | null = null;
+  let dmNotifyPartner: UserProfile | null = null;
+  let dmNotifyTimer: number | null = null;
 
   let draftStyle: PlayerStyle = { ...playerStyle };
   let garageDraft = { type: 'supercar', color: '#e8685a', wrap: 'none' };
@@ -701,56 +702,6 @@ export function initVillageApp(rootEl: HTMLElement, canvasMount: HTMLElement): (
     armRig,
   } = worlds;
 
-  // Slap Arena Referee NPC (black & white striped shirt feel behind center podium)
-  const slapRefereeAv = createAvatar(
-    '심판',
-    {
-      ...DEF_STYLE,
-      gender: 'male',
-      hair: 'short',
-      hairColor: '#23242b',
-      top: 'shirt',
-      topColor: '#f5f5f5',
-      bottom: 'slim',
-      bottomColor: '#18181b',
-      shoe: 'basic',
-      shoeColor: '#18181b',
-      face: 'chic',
-    },
-    false,
-    null,
-    undefined,
-    maxAniso
-  );
-  slapRefereeAv.group.position.set(0, 0.6, -3.75);
-  slapRefereeAv.group.rotation.y = 0;
-  slapGroup.add(slapRefereeAv.group);
-
-  // Arm Wrestling Arena Referee NPC behind center table
-  const armRefereeAv = createAvatar(
-    '팔씨름 심판',
-    {
-      ...DEF_STYLE,
-      gender: 'male',
-      hair: 'dandy',
-      hairColor: '#23242b',
-      top: 'shirt',
-      topColor: '#fef3c7',
-      bottom: 'slim',
-      bottomColor: '#18181b',
-      shoe: 'basic',
-      shoeColor: '#18181b',
-      face: 'chic',
-    },
-    false,
-    null,
-    undefined,
-    maxAniso
-  );
-  armRefereeAv.group.position.set(0, 0.78, -3.95);
-  armRefereeAv.group.rotation.y = 0;
-  armGroup.add(armRefereeAv.group);
-
   // ==========================================
   // 5. VILLAGE THEME & REAL-TIME LOCAL SKY (London GMT/BST · Seoul KST · Tokyo JST · Zermatt CET/CEST)
   // ==========================================
@@ -887,111 +838,8 @@ export function initVillageApp(rootEl: HTMLElement, canvasMount: HTMLElement): (
   player.group.position.set(0, 0, 23.5);
   scene.add(player.group);
 
-  const plazaNpcs: AvatarInstance[] = [];
-  const club1Npcs: AvatarInstance[] = [];
-  const club2Npcs: AvatarInstance[] = [];
   const remotePlayers = new Map<string, RemotePlayerEntity>();
   const remoteVehicles = new Map<string, VehicleInfo>();
-
-  const pNames = ['도윤', '지아', '현우', '서연', '민재', '유나'];
-  const pSpots: [number, number][] = [
-    [-10.2, 11.2],
-    [-24, -4],
-    [-6, -6],
-    [9.5, 11],
-    [23, -4],
-    [15, 15.5],
-  ];
-  const c1Names = ['하린', '태오', '수빈', '시우', '채원', '은우', '나연', '지훈', '다인', '준혁', '예진', '도현'];
-  const c2Names = ['로라', '제이', '아린', '레오', '소율', '카인', '미아', '노아', '세아', '에단', '유리', '리암'];
-
-  pNames.forEach((nm, i) => {
-    const st = rndNpcStyle();
-    const prof = mkNpcProfile(nm, st.gender);
-    const av = createAvatar(nm, st, false, prof, undefined, maxAniso);
-    const [nx, nz] = pSpots[i];
-    av.group.position.set(nx, 0, nz);
-    av.action = i % 3 === 0 ? 'wave' : 'idle';
-    plazaGroup.add(av.group);
-    plazaNpcs.push(av);
-  });
-
-  const dj1Av = createAvatar(
-    'DJ ASTER',
-    {
-      gender: 'male',
-      skinTone: '#f2c8b8',
-      action: 'handsup',
-      hair: 'beanie',
-      hairColor: '#23242b',
-      top: 'hoodie',
-      topColor: '#45b87b',
-      bottom: 'cargo',
-      bottomColor: '#2c3038',
-      shoe: 'led_neon',
-      shoeColor: '#f5f3ec',
-      face: 'sunglasses',
-    },
-    false,
-    null,
-    undefined,
-    maxAniso
-  );
-  dj1Av.group.position.set(0, 1.4, -29.5);
-  dj1Av.baseY = 1.4;
-  club1Group.add(dj1Av.group);
-
-  c1Names.forEach((nm, i) => {
-    const st = rndNpcStyle();
-    const prof = mkNpcProfile(nm, st.gender);
-    const av = createAvatar(nm, st, false, prof, undefined, maxAniso);
-    const up = i >= 8;
-    av.group.position.set(up ? (i % 2 === 0 ? -25 : 25) : -14 + (i % 4) * 9, up ? FLOOR2_Y : 0, up ? -8 + (i - 8) * 7 : -14 + Math.floor(i / 4) * 11);
-    av.baseY = up ? FLOOR2_Y : 0;
-    av.action = i % 3 === 0 ? 'handsup' : 'dance';
-    club1Group.add(av.group);
-    club1Npcs.push(av);
-  });
-
-  const dj2Av = createAvatar(
-    'DJ NOIR',
-    {
-      gender: 'female',
-      skinTone: '#f7ddd4',
-      action: 'handsup',
-      hair: 'long',
-      hairColor: '#5b4332',
-      top: 'y2k',
-      topColor: '#e8a848',
-      bottom: 'skirt',
-      bottomColor: '#2c3038',
-      shoe: 'gold_wing',
-      shoeColor: '#f5f3ec',
-      face: 'sunglasses',
-    },
-    false,
-    null,
-    undefined,
-    maxAniso
-  );
-  dj2Av.group.position.set(0, 1.2, 0);
-  dj2Av.baseY = 1.2;
-  club2Group.add(dj2Av.group);
-
-  c2Names.forEach((nm, i) => {
-    const st = rndNpcStyle();
-    const prof = mkNpcProfile(nm, st.gender);
-    const av = createAvatar(nm, st, false, prof, undefined, maxAniso);
-    const a = (i / 12) * Math.PI * 2;
-    const up = i >= 8;
-    const r = up ? 24 : 11.5;
-    av.group.position.set(Math.cos(a) * r, up ? FLOOR2_Y : 0, Math.sin(a) * r);
-    av.baseY = up ? FLOOR2_Y : 0;
-    av.group.lookAt(0, av.baseY, 0);
-    av.action = i % 2 === 0 ? 'handsup' : 'dance';
-    club2Group.add(av.group);
-    club2Npcs.push(av);
-  });
 
   // ==========================================
   // 6B. REAL-TIME 100-PLAYER WEBSOCKET CLIENT (NPCs EXCLUDED)
@@ -1035,8 +883,6 @@ export function initVillageApp(rootEl: HTMLElement, canvasMount: HTMLElement): (
       byId('brand-title').textContent = vCfg.name;
       currentZone = currentVillagePlazaLabel();
     }
-    byId('entry-badge').textContent = `${vCfg.enTitle} · PULSE & NOIR`;
-    byId('entry-title').textContent = vCfg.name;
     byId('chat-title').textContent = `${vCfg.name} 전체 채팅`;
     byId('shop-title').textContent = `${vCfg.name} 스타일 샵`;
     byId('coin-shop-title').textContent = `${vCfg.name} 코인 지갑`;
@@ -1122,7 +968,11 @@ export function initVillageApp(rootEl: HTMLElement, canvasMount: HTMLElement): (
     if (ridingVeh) ridingVeh = null;
     if (passengerVeh) passengerVeh = null;
     curSeat = null;
+    mySeatedBenchId = null;
+    remoteBenches.clear();
     mySeatedTable = null;
+    incomingRideReq = null;
+    hideRideRequestBanner();
     incomingTableReq = null;
     nearbyOtherTable = null;
     remoteClubTables.clear();
@@ -1185,7 +1035,7 @@ export function initVillageApp(rootEl: HTMLElement, canvasMount: HTMLElement): (
     const totalMax = VILLAGE_LIST.reduce((acc, v) => acc + (villageCounts[v.id]?.max || MAX_REAL_PLAYERS), 0);
     const isAllFull = totalCurrent >= totalMax;
     entryCapBadge.textContent = isAllFull
-      ? `전체 빌리지 정원 마감: ${totalCurrent} / ${totalMax}명 (NPC 제외)`
+      ? `전체 빌리지 정원 마감: ${totalCurrent} / ${totalMax}명`
       : `전체 빌리지 접속 인원: ${totalCurrent} / ${totalMax}명 · 자동 분산 입장`;
     entryCapBadge.classList.toggle('full', isAllFull);
   }
@@ -1234,6 +1084,9 @@ export function initVillageApp(rootEl: HTMLElement, canvasMount: HTMLElement): (
 
   function buildNetProfile(raw: Record<string, unknown> | null | undefined, fallbackName: string, id: string): UserProfile {
     if (raw && typeof raw === 'object') {
+      const rawPhotos = Array.isArray(raw.photos)
+        ? raw.photos.filter((p): p is string => typeof p === 'string' && isSafeImageDataUrl(p)).slice(0, 3)
+        : [];
       return {
         uid: typeof raw.uid === 'string' && raw.uid ? raw.uid : `#${id.slice(-5).toUpperCase()}`,
         name: typeof raw.name === 'string' && raw.name ? raw.name : fallbackName,
@@ -1245,6 +1098,8 @@ export function initVillageApp(rootEl: HTMLElement, canvasMount: HTMLElement): (
         status: typeof raw.status === 'string' ? raw.status : `${currentVillageName()} 산책 중`,
         address: typeof raw.address === 'string' ? raw.address.trim() : '',
         oneLiner: typeof raw.oneLiner === 'string' ? raw.oneLiner.trim() : '',
+        photos: rawPhotos,
+        isAdmin: Boolean(raw.isAdmin),
       };
     }
     return {
@@ -1256,7 +1111,40 @@ export function initVillageApp(rootEl: HTMLElement, canvasMount: HTMLElement): (
       ideal: '즐거운 대화',
       interest: `${currentVillageName()} 탐험`,
       status: '비회원 방문 중',
+      photos: [],
     };
+  }
+
+  function isActiveArenaFighter(playerId: string, world: WorldId): boolean {
+    if (world === 'slap' && slapMatch) {
+      if (slapMatch.leftPlayerId === playerId || slapMatch.rightPlayerId === playerId) return true;
+    }
+    if (world === 'arm' && armMatch) {
+      if (armMatch.leftPlayerId === playerId || armMatch.rightPlayerId === playerId) return true;
+    }
+    return false;
+  }
+
+  function shouldShowRemotePlayer(id: string, world: WorldId, name: string): boolean {
+    if (isFishingMode) return false;
+    const inVisibleWorld =
+      world === 'plaza' || world === 'club1' || world === 'club2' || world === 'slap' || world === 'arm';
+    if (!inVisibleWorld) return false;
+    if (blockedUsers.includes(name)) return false;
+    if (isActiveArenaFighter(id, world)) return false;
+    return true;
+  }
+
+  function syncFishingSoloVisibility() {
+    for (const rp of remotePlayers.values()) {
+      rp.av.group.visible = shouldShowRemotePlayer(rp.id, rp.world, rp.name);
+    }
+    for (const rv of remoteVehicles.values()) {
+      rv.group.visible = !isFishingMode;
+    }
+    for (const v of plazaVehicles) {
+      v.group.visible = !isFishingMode;
+    }
   }
 
   function upsertRemotePlayer(data: Record<string, unknown>) {
@@ -1286,9 +1174,7 @@ export function initVillageApp(rootEl: HTMLElement, canvasMount: HTMLElement): (
       const av = createAvatar(name, mergedStyle, false, prof, undefined, maxAniso);
       av.group.position.set(px, py, pz);
       av.group.rotation.y = ry;
-      const inVisibleWorld =
-        world === 'plaza' || world === 'club1' || world === 'club2' || world === 'slap' || world === 'arm';
-      av.group.visible = inVisibleWorld && !blockedUsers.includes(name);
+      av.group.visible = shouldShowRemotePlayer(id, world, name);
       getWorldGroup(world).add(av.group);
       entity = {
         id,
@@ -1328,9 +1214,7 @@ export function initVillageApp(rootEl: HTMLElement, canvasMount: HTMLElement): (
       getWorldGroup(world).add(entity.av.group);
       entity.av.group.position.set(px, py, pz);
     }
-    const inVisibleWorld =
-      world === 'plaza' || world === 'club1' || world === 'club2' || world === 'slap' || world === 'arm';
-    entity.av.group.visible = inVisibleWorld && !blockedUsers.includes(name);
+    entity.av.group.visible = shouldShowRemotePlayer(id, world, name);
     entity.targetX = px;
     entity.targetY = py;
     entity.targetZ = pz;
@@ -1349,6 +1233,7 @@ export function initVillageApp(rootEl: HTMLElement, canvasMount: HTMLElement): (
     remotePlayers.delete(id);
     if (incomingRideReq && incomingRideReq.requesterId === id) {
       incomingRideReq = null;
+      hideRideRequestBanner();
     }
     if (incomingTableReq && incomingTableReq.requesterId === id) {
       incomingTableReq = null;
@@ -1453,6 +1338,8 @@ export function initVillageApp(rootEl: HTMLElement, canvasMount: HTMLElement): (
     built.group.userData.wrap = vWrap;
     built.group.position.set(typeof v.x === 'number' ? v.x : 0, 0, typeof v.z === 'number' ? v.z : 0);
     built.group.rotation.y = typeof v.ry === 'number' ? v.ry : 0;
+    built.group.userData.driving = Boolean(v.driving);
+    built.group.visible = !isFishingMode;
     built.passengerId = typeof v.passengerId === 'string' ? v.passengerId : null;
     plazaGroup.add(built.group);
     remoteVehicles.set(vid, built);
@@ -1487,13 +1374,13 @@ export function initVillageApp(rootEl: HTMLElement, canvasMount: HTMLElement): (
     if (!wsConnected) return;
     wsSend({
       type: 'player:meta',
-      name: myNick,
+      name: isAdminUser ? '관리자' : myNick,
       world: currentWorld,
       style: playerStyle,
       profile: myProfile
         ? {
             uid: myProfile.uid,
-            name: myProfile.name,
+            name: isAdminUser ? '관리자' : myProfile.name,
             age: myProfile.age,
             gender: myProfile.gender,
             mbti: myProfile.mbti,
@@ -1502,9 +1389,97 @@ export function initVillageApp(rootEl: HTMLElement, canvasMount: HTMLElement): (
             status: myProfile.status,
             address: myProfile.address || '',
             oneLiner: myProfile.oneLiner || '',
+            photos: Array.isArray(myProfile.photos)
+              ? myProfile.photos.filter(isSafeImageDataUrl).slice(0, 3)
+              : [],
+            isAdmin: isAdminUser,
           }
         : null,
     });
+  }
+
+  const rideReqBanner = byId('ride-req-banner');
+  const rideReqNameEl = byId('ride-req-name');
+
+  function showRideRequestBanner(req: IncomingRideRequest) {
+    rideReqNameEl.textContent = `${req.requesterName}님이 차량 탑승 허락을 요청했습니다`;
+    rideReqBanner.classList.remove('hidden');
+  }
+
+  function hideRideRequestBanner() {
+    rideReqBanner.classList.add('hidden');
+  }
+
+  addEv(byId('btn-ride-req-accept'), 'click', () => {
+    if (!incomingRideReq) {
+      hideRideRequestBanner();
+      return;
+    }
+    const req = incomingRideReq;
+    incomingRideReq = null;
+    hideRideRequestBanner();
+    wsSend({ type: 'ride:accept', vehicleId: req.vehicleId, requesterId: req.requesterId });
+    showToast(`${req.requesterName}님의 차량 탑승을 수락했습니다!`);
+    audio.playSfx(600, 940, 0.14);
+  });
+
+  addEv(byId('btn-ride-req-decline'), 'click', () => {
+    if (!incomingRideReq) {
+      hideRideRequestBanner();
+      return;
+    }
+    const req = incomingRideReq;
+    incomingRideReq = null;
+    hideRideRequestBanner();
+    wsSend({ type: 'ride:decline', vehicleId: req.vehicleId, requesterId: req.requesterId });
+    showToast(`${req.requesterName}님의 차량 탑승 요청을 거절했습니다.`);
+  });
+
+  function syncRemoteBenches(list: unknown) {
+    remoteBenches.clear();
+    if (!Array.isArray(list)) return;
+    for (const raw of list) {
+      if (!raw || typeof raw !== 'object') continue;
+      const rec = raw as { benchId?: string; seats?: Array<{ playerId: string; name?: string; playerName?: string; seatIdx: number }> };
+      if (typeof rec.benchId === 'string' && Array.isArray(rec.seats)) {
+        remoteBenches.set(rec.benchId, {
+          benchId: rec.benchId,
+          seats: rec.seats.map((s) => ({
+            playerId: String(s.playerId || ''),
+            name: String(s.name || s.playerName || ''),
+            seatIdx: Number(s.seatIdx) || 0,
+          })),
+        });
+      }
+    }
+  }
+
+  function sitAtPlazaBenchSeat(bench: BenchInfo, seatIdx: number) {
+    const seats = bench.seatPositions && bench.seatPositions.length >= 2 ? bench.seatPositions : [bench.seatPos];
+    const safeIdx = Math.max(0, Math.min(seats.length - 1, seatIdx));
+    const seatPos = seats[safeIdx];
+    const dirX = bench.lookTarget.x - bench.seatPos.x;
+    const dirZ = bench.lookTarget.z - bench.seatPos.z;
+    curSeat = {
+      pos: seatPos.clone(),
+      look: new THREE.Vector3(seatPos.x + dirX, seatPos.y, seatPos.z + dirZ),
+      label: `${bench.name} (${safeIdx + 1}번 좌석)`,
+      tag: `bench:${bench.id}`,
+    };
+    mySeatedBenchId = bench.id;
+    mySeatedBenchSeatIdx = safeIdx;
+    moveTarget = null;
+    targetRing.visible = false;
+  }
+
+  function standUpFromPlazaBench(notifyServer = true) {
+    if (mySeatedBenchId) {
+      if (notifyServer && wsConnected) {
+        wsSend({ type: 'bench:stand' });
+      }
+      mySeatedBenchId = null;
+      mySeatedBenchSeatIdx = 0;
+    }
   }
 
   function connectRoomSocket() {
@@ -1620,6 +1595,12 @@ export function initVillageApp(rootEl: HTMLElement, canvasMount: HTMLElement): (
         if (Array.isArray(msg.clubTables)) {
           syncClubTablesVisuals(msg.clubTables as ClubTableOccupancy[]);
         }
+        if (Array.isArray(msg.benches)) {
+          syncRemoteBenches(msg.benches);
+        }
+        if (isAdminUser && adminBearerToken) {
+          wsSend({ type: 'admin:auth', token: adminBearerToken });
+        }
         if (didSwitch) {
           switchWorld('plaza', false, false, true);
           addChat('', `${currentVillageName()} 광장으로 이동했습니다!`, true);
@@ -1689,10 +1670,42 @@ export function initVillageApp(rootEl: HTMLElement, canvasMount: HTMLElement): (
           }
         }
         if (Array.isArray(msg.vehicles)) {
+          const seenVehIds = new Set<string>();
           for (const raw of msg.vehicles) {
-            const v = raw as { id: string; x: number; z: number; ry: number; d: boolean; p: string | null };
-            const rv = remoteVehicles.get(v.id);
-            if (!rv) continue;
+            const v = raw as {
+              id: string;
+              o?: string;
+              on?: string;
+              t?: string;
+              c?: string;
+              w?: string;
+              x: number;
+              z: number;
+              ry: number;
+              d: boolean;
+              p: string | null;
+            };
+            if (!v || !v.id) continue;
+            if (v.o && v.o === mySessionId) continue;
+            seenVehIds.add(v.id);
+            let rv = remoteVehicles.get(v.id);
+            if (!rv) {
+              upsertRemoteVehicle({
+                id: v.id,
+                ownerId: v.o || '',
+                ownerName: v.on || '유저',
+                type: v.t || 'supercar',
+                color: v.c || '#e8685a',
+                wrap: v.w || 'none',
+                x: v.x,
+                z: v.z,
+                ry: v.ry,
+                driving: v.d,
+                passengerId: v.p,
+              });
+              rv = remoteVehicles.get(v.id);
+              if (!rv) continue;
+            }
             if (ridingVeh && ridingVeh.id === v.id) {
               rv.passengerId = v.p || null;
               continue;
@@ -1702,6 +1715,11 @@ export function initVillageApp(rootEl: HTMLElement, canvasMount: HTMLElement): (
             rv.group.userData.targetRy = v.ry;
             rv.group.userData.driving = v.d;
             rv.passengerId = v.p || null;
+          }
+          for (const existingVid of Array.from(remoteVehicles.keys())) {
+            if (!seenVehIds.has(existingVid)) {
+              removeRemoteVehicle(existingVid);
+            }
           }
         }
         return;
@@ -1726,11 +1744,23 @@ export function initVillageApp(rootEl: HTMLElement, canvasMount: HTMLElement): (
             vehicleId: vid,
             requesterId: reqId,
             requesterName: reqName,
-            expiresAt: Date.now() + 15000,
+            expiresAt: Date.now() + 20000,
           };
-          showToast(`${reqName}님이 차량 동승을 요청했습니다! G 키로 승낙할 수 있습니다.`);
+          showRideRequestBanner(incomingRideReq);
+          showToast(`${reqName}님이 차량 탑승 허락을 요청했습니다! 수락/거절을 선택해주세요.`);
           audio.playSfx(540, 820, 0.14);
         }
+        return;
+      }
+
+      if (t === 'ride:declined') {
+        const ownerName = typeof msg.ownerName === 'string' ? msg.ownerName : '차량 주인';
+        showToast(`${ownerName}님이 차량 탑승 요청을 거절했습니다.`);
+        return;
+      }
+
+      if (t === 'ride:error') {
+        showToast(typeof msg.error === 'string' ? msg.error : '차량 탑승 요청을 처리할 수 없습니다.');
         return;
       }
 
@@ -1747,6 +1777,7 @@ export function initVillageApp(rootEl: HTMLElement, canvasMount: HTMLElement): (
         if (passId === mySessionId && targetVeh) {
           approvedVehicleIds.add(vid);
           curSeat = null;
+          standUpFromPlazaBench(true);
           moveTarget = null;
           targetRing.visible = false;
           if (ownerDriving || targetVeh.group.userData.driving) {
@@ -1784,6 +1815,83 @@ export function initVillageApp(rootEl: HTMLElement, canvasMount: HTMLElement): (
         } else if (myVehicleEntity && myVehicleEntity.id === vid) {
           showToast('동승자가 하차했습니다.');
         }
+        return;
+      }
+
+      if (t === 'bench:sync' && Array.isArray(msg.benches)) {
+        syncRemoteBenches(msg.benches);
+        return;
+      }
+
+      if (t === 'bench:seated') {
+        const benchId = typeof msg.benchId === 'string' ? msg.benchId : '';
+        const seatIdx = typeof msg.seatIdx === 'number' ? msg.seatIdx : 0;
+        const b = plazaBenches.find((it) => it.id === benchId);
+        if (b) {
+          sitAtPlazaBenchSeat(b, seatIdx);
+          showToast(`${b.name} ${seatIdx + 1}번 좌석에 앉았습니다 (최대 2명)`);
+          audio.playSfx(520, 760, 0.08);
+        }
+        return;
+      }
+
+      if (t === 'bench:error') {
+        showToast(typeof msg.error === 'string' ? msg.error : '의자에 앉을 수 없습니다.');
+        return;
+      }
+
+      if (t === 'dm:request') {
+        handleIncomingDmRequest(msg);
+        return;
+      }
+
+      if (t === 'dm:request_sent') {
+        const tName = typeof msg.targetName === 'string' ? msg.targetName : '상대방';
+        showToast(`${tName}님에게 1:1 대화 신청을 보냈습니다. 상대방이 수락해야 대화가 시작됩니다.`);
+        return;
+      }
+
+      if (t === 'dm:accepted') {
+        handleIncomingDmAccepted(msg);
+        return;
+      }
+
+      if (t === 'dm:declined') {
+        handleIncomingDmDeclined(msg);
+        return;
+      }
+
+      if (t === 'dm:msg') {
+        handleIncomingDmMessage(msg);
+        return;
+      }
+
+      if (t === 'dm:offline') {
+        if (activeDmPartner) {
+          appendDmMsg('상대방이 현재 오프라인 상태입니다. 접속 중일 때 실시간 대화가 전달됩니다.', 'system');
+        }
+        return;
+      }
+
+      if (t === 'dm:error') {
+        dmUnlockPendingUid = null;
+        showToast(typeof msg.error === 'string' ? msg.error : '1:1 대화를 처리할 수 없습니다.');
+        return;
+      }
+
+      if (t === 'admin:auth_ok') {
+        isAdminUser = true;
+        myNick = '관리자';
+        if (myProfile) {
+          myProfile.name = '관리자';
+          myProfile.isAdmin = true;
+        }
+        syncAuthUI();
+        return;
+      }
+
+      if (t === 'admin:auth_err') {
+        showToast(typeof msg.error === 'string' ? msg.error : '관리자 인증에 실패했습니다.');
         return;
       }
 
@@ -2114,58 +2222,13 @@ export function initVillageApp(rootEl: HTMLElement, canvasMount: HTMLElement): (
     spotLight.position.set(table.x, table.y + 5.8, table.z);
     parentGrp.add(spotLight);
 
-    const girls: ChampagneGirl[] = [];
-    const basePath = buildGirlWaypoints(club, table);
-    const girlHairCols = ['#23242b', '#f0cf5d', '#d46a84', '#5b4332', '#ece8df'];
-    for (let i = 0; i < pkg.girls; i++) {
-      const gSt: PlayerStyle = {
-        gender: 'female',
-        skinTone: SKIN_COLS[i % 3],
-        action: 'handsup',
-        hair: i % 2 === 0 ? 'long' : 'pony',
-        hairColor: girlHairCols[i % girlHairCols.length],
-        top: i === 0 ? 'gold_baroque' : 'galaxy_sparkle',
-        topColor: '#ffd166',
-        bottom: 'skirt',
-        bottomColor: '#2c3038',
-        shoe: 'gold_wing',
-        shoeColor: '#ffd166',
-        face: 'laugh',
-      };
-      const av = createAvatar(`VIP GIRL ${i + 1}`, gSt, false, null, undefined, maxAniso);
-      const path = basePath.map((p) => p.clone());
-      path[0].x += (i - (pkg.girls - 1) / 2) * 1.4;
-      path[0].z -= i * 1.1;
-      const angle = (i / pkg.girls) * Math.PI * 2;
-      path[path.length - 1] = new THREE.Vector3(table.x + Math.cos(angle) * 2.55, table.y, table.z + Math.sin(angle) * 2.55);
-      av.group.position.copy(path[0]);
-      av.baseY = path[0].y;
-
-      const bottle = new THREE.Mesh(
-        new THREE.CylinderGeometry(0.08, 0.1, 0.54, 10),
-        new THREE.MeshStandardMaterial({ color: pkg.bottleCol, metalness: 0.72, roughness: 0.2 })
-      );
-      bottle.position.set(0, -0.45, 0.16);
-      av.rightArm.add(bottle);
-
-      const spark = new THREE.Mesh(
-        new THREE.OctahedronGeometry(0.18),
-        new THREE.MeshBasicMaterial({ color: pkg.sparkCol })
-      );
-      spark.position.set(0, -0.78, 0.16);
-      av.rightArm.add(spark);
-
-      showGroup.add(av.group);
-      girls.push({ av, path, wpIdx: 1, arrived: false, bottle, spark, angleOff: angle });
-    }
-
     champagneShow = {
       active: true,
       endTime: Date.now() + 60000,
       table,
       pkg,
       club,
-      girls,
+      girls: [],
       group: showGroup,
       spotLight,
     };
@@ -2175,7 +2238,7 @@ export function initVillageApp(rootEl: HTMLElement, canvasMount: HTMLElement): (
     else updateLed2(shoutMsg, 'VIP CHAMPAGNE SHOW', '#ffd166');
 
     addChat('VIP SHOW', `${myNick}님이 [${table.name}]에서 [${pkg.name}] VIP 샴페인 쇼를 시작했습니다!!`, true);
-    showToast(`${pkg.short} 샴페인걸 ${pkg.girls}명 입장! (60초 쇼)`);
+    showToast(`${pkg.short} VIP 샴페인 쇼가 시작되었습니다! (60초 스포트라이트)`);
     audio.playSfx(520, 1280, 0.4);
   }
 
@@ -2423,49 +2486,6 @@ export function initVillageApp(rootEl: HTMLElement, canvasMount: HTMLElement): (
   const photoLightboxModal = byId('modal-photo-lightbox');
   const lightboxImg = byId<HTMLImageElement>('lightbox-img');
 
-  const PHONE_ACCOUNTS_KEY = 'pulse_registered_phones_v1';
-  let registeredPhoneAccounts: Record<string, UserProfile> = {};
-  try {
-    const rawAcc = localStorage.getItem(PHONE_ACCOUNTS_KEY);
-    if (rawAcc) registeredPhoneAccounts = JSON.parse(rawAcc);
-  } catch {
-    registeredPhoneAccounts = {};
-  }
-  const savePhoneAccounts = () => {
-    try {
-      localStorage.setItem(PHONE_ACCOUNTS_KEY, JSON.stringify(registeredPhoneAccounts));
-    } catch {
-      // Ignore quota overflow silently; active session still saved
-    }
-  };
-
-  function normalizePhoneDigits(raw: string): string {
-    return raw.replace(/\D/g, '').slice(0, 11);
-  }
-
-  function formatPhoneDisplay(raw: string): string {
-    const d = normalizePhoneDigits(raw);
-    if (d.length <= 3) return d;
-    if (d.length <= 7) return `${d.slice(0, 3)}-${d.slice(3)}`;
-    return `${d.slice(0, 3)}-${d.slice(3, 7)}-${d.slice(7)}`;
-  }
-
-  function maskPhoneDigits(digits: string): string {
-    if (digits.length < 10) return '인증 완료';
-    return `${digits.slice(0, 3)}-****-${digits.slice(-4)}`;
-  }
-
-  async function sha256Hex(val: string): Promise<string> {
-    if (window.crypto?.subtle) {
-      const data = new TextEncoder().encode(val);
-      const buf = await window.crypto.subtle.digest('SHA-256', data);
-      return Array.from(new Uint8Array(buf))
-        .map((b) => b.toString(16).padStart(2, '0'))
-        .join('');
-    }
-    return `fallback_${val}`;
-  }
-
   function isSafeImageDataUrl(src: string): boolean {
     return /^data:image\/(?:jpeg|png|webp);base64,[A-Za-z0-9+/=]+$/.test(src);
   }
@@ -2491,7 +2511,7 @@ export function initVillageApp(rootEl: HTMLElement, canvasMount: HTMLElement): (
     el.className = `verify-status-msg ${kind}`;
   }
 
-  function compressImageToJpegDataUrl(file: File, maxDim = 560): Promise<string> {
+  function compressImageToJpegDataUrl(file: File, maxDim = 320): Promise<string> {
     return new Promise((resolve, reject) => {
       const isImgMime = file.type.startsWith('image/');
       const isImgExt = /\.(jpe?g|png|webp|gif|bmp|avif)$/i.test(file.name || '');
@@ -2523,7 +2543,11 @@ export function initVillageApp(rootEl: HTMLElement, canvasMount: HTMLElement): (
           ctx.fillStyle = '#ffffff';
           ctx.fillRect(0, 0, w, h);
           ctx.drawImage(img, 0, 0, w, h);
-          resolve(cv.toDataURL('image/jpeg', 0.78));
+          let out = cv.toDataURL('image/jpeg', 0.72);
+          if (out.length > 56000) {
+            out = cv.toDataURL('image/jpeg', 0.56);
+          }
+          resolve(out);
         };
         img.src = String(reader.result || '');
       };
@@ -2531,29 +2555,13 @@ export function initVillageApp(rootEl: HTMLElement, canvasMount: HTMLElement): (
     });
   }
 
-  // Phone verification & optional 3-photo draft state for signup/profile modal
-  let signupPhoneToken = '';
-  let signupPhoneHash = '';
-  let signupPhoneMasked = '';
-  let signupPhoneVerified = false;
+  // Optional 3-photo draft state for profile modal
   let draftPhotos: string[] = [];
   let moderatingSlot: number | null = null;
   let pendingPhotoSlot = 0;
 
-  const regPhoneInput = byId<HTMLInputElement>('reg-phone');
-  const regOtpInput = byId<HTMLInputElement>('reg-otp');
-  const regSendOtpBtn = byId<HTMLButtonElement>('btn-reg-send-otp');
-  const regVerifyOtpBtn = byId<HTMLButtonElement>('btn-reg-verify-otp');
-  const regOtpRow = byId('reg-otp-row');
-  const regOtpPreview = byId('reg-otp-preview');
-  const regPhoneBadge = byId('reg-phone-badge');
-  const regPhoneControls = byId('reg-phone-controls');
   const regPhotoFile = byId<HTMLInputElement>('reg-photo-file');
   const regPhotoGrid = byId('reg-photo-grid');
-
-  addEv(regPhoneInput, 'input', () => {
-    regPhoneInput.value = formatPhoneDisplay(regPhoneInput.value);
-  });
 
   function renderSignupPhotoSlots() {
     regPhotoGrid.innerHTML = '';
@@ -2619,7 +2627,7 @@ export function initVillageApp(rootEl: HTMLElement, canvasMount: HTMLElement): (
     setStatusBox('reg-photo-status', 'AI가 대표 사진 안전성(과도한 노출 여부)을 검수 중입니다...', 'info');
 
     try {
-      const dataUrl = await compressImageToJpegDataUrl(file, 560);
+      const dataUrl = await compressImageToJpegDataUrl(file, 320);
       const resp = await fetch('/api/moderate-photo', {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
@@ -2651,80 +2659,6 @@ export function initVillageApp(rootEl: HTMLElement, canvasMount: HTMLElement): (
     }
   });
 
-  addEv(regSendOtpBtn, 'click', async () => {
-    const digits = normalizePhoneDigits(regPhoneInput.value);
-    if (!/^01[016789]\d{7,8}$/.test(digits)) {
-      setStatusBox('reg-phone-status', '올바른 휴대폰 번호(예: 010-1234-5678)를 입력해주세요.', 'err');
-      return;
-    }
-
-    regSendOtpBtn.disabled = true;
-    regOtpPreview.classList.add('hidden');
-    setStatusBox('reg-phone-status', 'SMS 인증번호를 발송하는 중입니다...', 'info');
-    try {
-      await sendFirebasePhoneOtp(digits);
-      regOtpRow.classList.remove('hidden');
-      setStatusBox('reg-phone-status', '휴대폰 문자로 발송된 6자리 인증번호를 입력해주세요.', 'info');
-      regOtpInput.value = '';
-      regOtpInput.focus();
-    } catch (err) {
-      setStatusBox('reg-phone-status', formatPhoneAuthError(err), 'err');
-    } finally {
-      regSendOtpBtn.disabled = false;
-    }
-  });
-
-  addEv(regVerifyOtpBtn, 'click', async () => {
-    const digits = normalizePhoneDigits(regPhoneInput.value);
-    const code = regOtpInput.value.trim();
-    if (!/^\d{6}$/.test(code)) {
-      setStatusBox('reg-phone-status', '6자리 숫자 인증번호를 입력해주세요.', 'err');
-      return;
-    }
-    regVerifyOtpBtn.disabled = true;
-    phoneSignupPendingForm = true;
-    try {
-      const fbUser = await verifyFirebasePhoneOtp(code);
-      firebaseUserUid = fbUser.uid;
-      firebaseUserEmail = fbUser.email || '';
-
-      const loaded = await loadCloudAccount(fbUser.uid);
-      if (loaded.exists && loaded.snapshot) {
-        phoneSignupPendingForm = false;
-        applyHydratedCloudAccount(
-          loaded.snapshot,
-          loaded.publicProfileExists,
-          loaded.friendDocIds,
-          maskKoreanPhone(fbUser.phoneNumber || digits)
-        );
-        signupModal.classList.add('hidden');
-        if (pendingEnterAfterSignup) {
-          pendingEnterAfterSignup = false;
-          enterWorldFromOverlay();
-        }
-        showToast('이미 가입된 번호입니다 (1인 1계정). 기존 클라우드 계정으로 자동 로그인되었습니다!');
-        audio.playSfx(620, 980, 0.16);
-        return;
-      }
-
-      signupPhoneVerified = true;
-      signupPhoneToken = 'firebase_phone_verified';
-      signupPhoneHash = fbUser.uid;
-      signupPhoneMasked = maskKoreanPhone(fbUser.phoneNumber || digits);
-      regPhoneBadge.textContent = '인증완료';
-      regPhoneBadge.className = 'phone-badge verified';
-      regPhoneControls.classList.add('hidden');
-      setStatusBox('reg-phone-status', `휴대폰 SMS 본인인증 완료 (${signupPhoneMasked})`, 'ok');
-      showToast('휴대폰 SMS 본인인증이 완료되었습니다! 나머지 프로필을 입력해주세요.');
-      audio.playSfx(620, 920, 0.12);
-    } catch (err) {
-      phoneSignupPendingForm = false;
-      setStatusBox('reg-phone-status', formatPhoneAuthError(err), 'err');
-    } finally {
-      regVerifyOtpBtn.disabled = false;
-    }
-  });
-
   function syncEntryUI() {
     const resumeBox = byId('entry-member-resume');
     const choiceGrid = byId('entry-choice-grid');
@@ -2753,6 +2687,16 @@ export function initVillageApp(rootEl: HTMLElement, canvasMount: HTMLElement): (
   const afkWarningText = byId('afk-warning-text');
 
   function syncCoinUI() {
+    if (isAdminUser) {
+      coinBalDisplay.textContent = '∞ C (관리자)';
+      coinVoucherBadge.classList.add('hidden');
+      coinPlusBadge.classList.add('hidden');
+      coinWalletBtn.title = '관리자 모드: 코인 무제한 · 모든 아이템/게임 무제한';
+      if (!coinShopModal.classList.contains('hidden')) {
+        updateCoinShopLiveStats();
+      }
+      return;
+    }
     const w = getActiveWallet();
     if (isMember && w) {
       const tickets = w.freeItemTickets || 0;
@@ -2772,11 +2716,21 @@ export function initVillageApp(rootEl: HTMLElement, canvasMount: HTMLElement): (
       coinBalDisplay.textContent = '가입시 5,000 C';
       coinVoucherBadge.classList.add('hidden');
       coinPlusBadge.classList.add('hidden');
-      coinWalletBtn.title = '회원가입 시 5,000 C 지급 & 실시간 접속 적립 가능';
+      coinWalletBtn.title = '구글 로그인 시 5,000 C 지급 & 실시간 접속 적립 가능';
     }
   }
 
   function updateCoinShopLiveStats() {
+    if (isAdminUser) {
+      byId('coin-shop-balance').textContent = '무제한 (∞ C)';
+      byId('coin-shop-vouchers').classList.add('hidden');
+      byId('coin-daily-fill').style.width = '100%';
+      byId('coin-daily-text').textContent = '관리자 모드: 코인·게임 횟수·모든 상품 무제한';
+      const statusEl = byId('coin-earn-status');
+      statusEl.textContent = '관리자 마스터 모드';
+      statusEl.className = 'coin-earn-badge active';
+      return;
+    }
     const w = getActiveWallet();
     if (!w) return;
     byId('coin-shop-balance').textContent = fmtCoins(w.balance);
@@ -2915,6 +2869,7 @@ export function initVillageApp(rootEl: HTMLElement, canvasMount: HTMLElement): (
   }
 
   function spendCoins(amount: number, label: string): boolean {
+    if (isAdminUser) return true;
     if (!isMember) return false;
     const w = getActiveWallet();
     if (!w || w.balance < amount) return false;
@@ -2990,94 +2945,117 @@ export function initVillageApp(rootEl: HTMLElement, canvasMount: HTMLElement): (
   }
   syncAuthUI();
 
-  const modalLoginPhoneInput = byId<HTMLInputElement>('modal-login-phone');
-  const modalLoginOtpArea = byId('modal-login-otp-area');
-  const modalLoginOtpPreview = byId('modal-login-otp-preview');
-  const modalLoginOtpInput = byId<HTMLInputElement>('modal-login-otp');
-  const modalLoginSendBtn = byId<HTMLButtonElement>('btn-modal-login-send');
-  const modalLoginVerifyBtn = byId<HTMLButtonElement>('btn-modal-login-verify');
+  const adminLoginModal = byId('modal-admin-login');
+  const adminModalTitle = byId('admin-modal-title');
+  const adminModalDesc = byId('admin-modal-desc');
+  const adminPasscodeInput = byId<HTMLInputElement>('admin-passcode-input');
+  const adminSubmitBtn = byId<HTMLButtonElement>('btn-admin-login-submit');
+  let adminNeedsInitialSetup = false;
 
   function openLoginModal() {
-    modalLoginPhoneInput.value = '';
-    modalLoginOtpInput.value = '';
-    modalLoginOtpArea.classList.add('hidden');
-    modalLoginOtpPreview.classList.add('hidden');
-    setStatusBox('modal-login-status', '', '');
     loginModal.classList.remove('hidden');
-    modalLoginPhoneInput.focus();
+  }
+
+  async function openAdminLoginModal() {
+    loginModal.classList.add('hidden');
+    adminPasscodeInput.value = '';
+    setStatusBox('admin-login-status', '', '');
+    adminLoginModal.classList.remove('hidden');
+    try {
+      const resp = await fetch('/api/admin/status');
+      const data = (await resp.json().catch(() => ({}))) as { configured?: boolean };
+      adminNeedsInitialSetup = !data.configured;
+      if (adminNeedsInitialSetup) {
+        adminModalTitle.textContent = '관리자 초기 비밀번호 설정';
+        adminModalDesc.textContent = '최초 1회 관리자 비밀번호(8자 이상)를 설정하면 바로 관리자 모드로 접속됩니다.';
+        adminSubmitBtn.textContent = '비밀번호 설정 후 관리자 로그인';
+      } else {
+        adminModalTitle.textContent = '관리자 로그인';
+        adminModalDesc.textContent = '관리자 비밀번호를 입력하면 코인·게임·아이템 무제한 마스터 모드로 입장합니다.';
+        adminSubmitBtn.textContent = '관리자로 로그인';
+      }
+    } catch {
+      adminNeedsInitialSetup = false;
+    }
+    adminPasscodeInput.focus();
+  }
+
+  function activateAdminMode(token: string, enterWorld = true) {
+    isAdminUser = true;
+    adminBearerToken = token;
+    isMember = true;
+    myProfile = {
+      uid: myProfile?.uid || '#ADMIN',
+      name: '관리자',
+      age: myProfile?.age || 25,
+      gender: myProfile?.gender || '남성',
+      mbti: myProfile?.mbti || 'ENTJ',
+      ideal: myProfile?.ideal || 'PLAY GROUND 운영',
+      interest: myProfile?.interest || '관리 · 운영',
+      status: '관리자 접속 중',
+      address: myProfile?.address || '',
+      oneLiner: myProfile?.oneLiner || 'PLAY GROUND 공식 관리자입니다.',
+      photos: Array.isArray(myProfile?.photos) ? myProfile.photos.filter(isSafeImageDataUrl).slice(0, 3) : [],
+      isAdmin: true,
+    };
+    myNick = '관리자';
+    try {
+      localStorage.setItem('pulse_member_profile_v1', JSON.stringify(myProfile));
+    } catch {
+      /* ignore */
+    }
+    syncAuthUI();
+    if (wsConnected && adminBearerToken) {
+      wsSend({ type: 'admin:auth', token: adminBearerToken });
+    }
+    adminLoginModal.classList.add('hidden');
+    loginModal.classList.add('hidden');
+    if (enterWorld && !byId('entry-overlay').classList.contains('hidden')) {
+      enterWorldFromOverlay();
+    }
   }
 
   addEv(loginBtn, 'click', openLoginModal);
   addEv(byId('btn-modal-login-close'), 'click', () => loginModal.classList.add('hidden'));
-  addEv(byId('btn-modal-login-to-signup'), 'click', () => {
-    loginModal.classList.add('hidden');
-    pendingEnterAfterSignup = false;
-    openSignupModal(false);
+  addEv(byId('btn-entry-admin-login'), 'click', () => void openAdminLoginModal());
+  addEv(byId('btn-modal-open-admin'), 'click', () => void openAdminLoginModal());
+  addEv(byId('btn-admin-login-close'), 'click', () => adminLoginModal.classList.add('hidden'));
+  addEv(adminLoginModal, 'click', (e) => {
+    if (e.target === adminLoginModal) adminLoginModal.classList.add('hidden');
   });
-  addEv(modalLoginPhoneInput, 'input', () => {
-    modalLoginPhoneInput.value = formatPhoneDisplay(modalLoginPhoneInput.value);
-  });
-  addEv(modalLoginSendBtn, 'click', async () => {
-    const digits = normalizePhoneDigits(modalLoginPhoneInput.value);
-    if (!/^01[016789]\d{7,8}$/.test(digits)) {
-      setStatusBox('modal-login-status', '올바른 휴대폰 번호(예: 010-1234-5678)를 입력해주세요.', 'err');
-      return;
-    }
-    modalLoginSendBtn.disabled = true;
-    modalLoginOtpPreview.classList.add('hidden');
-    setStatusBox('modal-login-status', 'SMS 인증번호를 발송하는 중입니다...', 'info');
-    try {
-      await sendFirebasePhoneOtp(digits);
-      modalLoginOtpArea.classList.remove('hidden');
-      setStatusBox('modal-login-status', '휴대폰 문자로 받은 6자리 인증번호를 입력하고 로그인을 눌러주세요.', 'info');
-      modalLoginOtpInput.value = '';
-      modalLoginOtpInput.focus();
-    } catch (err) {
-      setStatusBox('modal-login-status', formatPhoneAuthError(err), 'err');
-    } finally {
-      modalLoginSendBtn.disabled = false;
-    }
-  });
-  addEv(modalLoginVerifyBtn, 'click', async () => {
-    const digits = normalizePhoneDigits(modalLoginPhoneInput.value);
-    const code = modalLoginOtpInput.value.trim();
-    if (!/^\d{6}$/.test(code)) {
-      setStatusBox('modal-login-status', '6자리 숫자 인증번호를 입력해주세요.', 'err');
-      return;
-    }
-    modalLoginVerifyBtn.disabled = true;
-    phoneSignupPendingForm = true;
-    try {
-      const fbUser = await verifyFirebasePhoneOtp(code);
-      firebaseUserUid = fbUser.uid;
-      firebaseUserEmail = fbUser.email || '';
 
-      const loaded = await loadCloudAccount(fbUser.uid);
-      if (loaded.exists && loaded.snapshot) {
-        phoneSignupPendingForm = false;
-        applyHydratedCloudAccount(
-          loaded.snapshot,
-          loaded.publicProfileExists,
-          loaded.friendDocIds,
-          maskKoreanPhone(fbUser.phoneNumber || digits)
-        );
-        loginModal.classList.add('hidden');
-        if (myProfile) showToast(`${myProfile.name} (${myProfile.uid})님 클라우드 로그인 완료!`);
-        audio.playSfx(620, 980, 0.16);
-      } else {
-        loginModal.classList.add('hidden');
-        pendingEnterAfterSignup = false;
-        openSignupModal(false, {
-          uid: fbUser.uid,
-          masked: maskKoreanPhone(fbUser.phoneNumber || digits),
-        });
-        showToast('처음 가입하는 번호입니다! 닉네임과 프로필을 입력해 가입을 완료해주세요.');
+  addEv(byId('admin-login-form'), 'submit', async (e) => {
+    e.preventDefault();
+    const passcode = adminPasscodeInput.value.trim();
+    if (passcode.length < 4) {
+      setStatusBox('admin-login-status', '관리자 비밀번호를 입력해주세요.', 'err');
+      return;
+    }
+    if (adminNeedsInitialSetup && passcode.length < 8) {
+      setStatusBox('admin-login-status', '초기 관리자 비밀번호는 8자 이상으로 설정해주세요.', 'err');
+      return;
+    }
+    adminSubmitBtn.disabled = true;
+    setStatusBox('admin-login-status', '관리자 인증 중입니다...', 'info');
+    try {
+      const endpoint = adminNeedsInitialSetup ? '/api/admin/setup' : '/api/admin/login';
+      const resp = await fetch(endpoint, {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ passcode }),
+      });
+      const data = (await resp.json().catch(() => ({}))) as { ok?: boolean; token?: string; error?: string };
+      if (!resp.ok || !data.ok || !data.token) {
+        setStatusBox('admin-login-status', data.error || '관리자 비밀번호가 올바르지 않습니다.', 'err');
+        return;
       }
-    } catch (err) {
-      phoneSignupPendingForm = false;
-      setStatusBox('modal-login-status', formatPhoneAuthError(err), 'err');
+      activateAdminMode(data.token, true);
+      showToast('관리자 모드로 로그인되었습니다! (코인·게임·아이템 무제한)');
+      audio.playSfx(620, 1020, 0.16);
+    } catch {
+      setStatusBox('admin-login-status', '서버 연결에 실패했습니다. 잠시 후 다시 시도해주세요.', 'err');
     } finally {
-      modalLoginVerifyBtn.disabled = false;
+      adminSubmitBtn.disabled = false;
     }
   });
 
@@ -3089,43 +3067,33 @@ export function initVillageApp(rootEl: HTMLElement, canvasMount: HTMLElement): (
     return raw.trim().replace(/\s+/g, ' ').toLowerCase();
   }
 
-  function isLocalNickDuplicate(rawNick: string): boolean {
-    const key = normalizeNickKey(rawNick);
-    if (!key) return false;
-    const selfPhoneHash = myProfile?.phoneHash || signupPhoneHash;
-    const selfUid = myProfile?.uid;
-    return Object.values(registeredPhoneAccounts).some((acc) => {
-      if (!acc?.name) return false;
-      if (normalizeNickKey(acc.name) !== key) return false;
-      if (selfPhoneHash && acc.phoneHash && acc.phoneHash === selfPhoneHash) return false;
-      if (selfUid && acc.uid && acc.uid === selfUid) return false;
-      return true;
-    });
-  }
-
   async function validateNicknameAvailability(rawNick: string, showOkMsg = true): Promise<boolean> {
     const nick = rawNick.trim();
     if (!nick) {
       setStatusBox('reg-nick-status', '', '');
       return false;
     }
+    if (isReservedAdminNickname(nick, isAdminUser)) {
+      setStatusBox('reg-nick-status', "'관리자' 닉네임은 관리자 전용으로 사용할 수 없습니다.", 'err');
+      return false;
+    }
     if (hasBadWord(nick)) {
       setStatusBox('reg-nick-status', '욕설 또는 선정적인 표현이 포함된 닉네임은 사용할 수 없습니다.', 'err');
       return false;
     }
-    if (isLocalNickDuplicate(nick)) {
-      setStatusBox('reg-nick-status', '이미 사용 중인 닉네임입니다. 다른 닉네임을 입력해주세요.', 'err');
-      return false;
-    }
     const seq = ++nickCheckSeq;
     try {
+      const headers: Record<string, string> = { 'Content-Type': 'application/json' };
+      if (isAdminUser && adminBearerToken) {
+        headers.Authorization = `Bearer ${adminBearerToken}`;
+      }
       const resp = await fetch('/api/auth/nickname/check', {
         method: 'POST',
-        headers: { 'Content-Type': 'application/json' },
+        headers,
         body: JSON.stringify({
           nickname: nick,
-          currentPhoneHash: isEditMode ? myProfile?.phoneHash : signupPhoneHash || undefined,
-          currentUid: isEditMode ? myProfile?.uid : undefined,
+          currentPhoneHash: myProfile?.phoneHash || firebaseUserUid || undefined,
+          currentUid: myProfile?.uid || undefined,
         }),
       });
       if (seq !== nickCheckSeq) return true;
@@ -3144,6 +3112,7 @@ export function initVillageApp(rootEl: HTMLElement, canvasMount: HTMLElement): (
   }
 
   addEv(regNickInput, 'input', () => {
+    if (isAdminUser) return;
     if (nickCheckTimer !== null) window.clearTimeout(nickCheckTimer);
     const val = regNickInput.value.trim();
     if (!val) {
@@ -3160,6 +3129,7 @@ export function initVillageApp(rootEl: HTMLElement, canvasMount: HTMLElement): (
   });
 
   addEv(regNickInput, 'blur', () => {
+    if (isAdminUser) return;
     const val = regNickInput.value.trim();
     if (!val) return;
     if (isEditMode && myProfile && normalizeNickKey(val) === normalizeNickKey(myProfile.name)) {
@@ -3169,81 +3139,48 @@ export function initVillageApp(rootEl: HTMLElement, canvasMount: HTMLElement): (
     void validateNicknameAvailability(val, true);
   });
 
-  function openSignupModal(edit = false, preVerifiedPhone?: { uid: string; masked: string }) {
+  function openSignupModal(edit = true) {
+    if (!isMember || !myProfile) {
+      openLoginModal();
+      return;
+    }
     isEditMode = edit;
-    byId('signup-title').textContent = edit ? '내 프로필 수정' : `${currentVillageName()} 회원가입`;
-    byId('btn-signup-submit').textContent = edit ? '프로필 저장하기' : '회원가입 완료하기';
-    byId('btn-logout').classList.toggle('hidden', !edit);
+    byId('signup-title').textContent = '내 프로필 수정';
+    byId('btn-signup-submit').textContent = '프로필 저장하기';
+    byId('btn-logout').classList.remove('hidden');
 
     moderatingSlot = null;
     setStatusBox('reg-photo-status', '', '');
     setStatusBox('reg-nick-status', '', '');
 
-    if (edit && myProfile) {
-      regNickInput.value = myProfile.name;
-      (byId<HTMLInputElement>('reg-age')).value = String(myProfile.age);
-      (byId<HTMLSelectElement>('reg-gender')).value = myProfile.gender;
-      (byId<HTMLSelectElement>('reg-mbti')).value = myProfile.mbti;
-      (byId<HTMLInputElement>('reg-ideal')).value = myProfile.ideal;
-      (byId<HTMLInputElement>('reg-interest')).value = myProfile.interest;
-      (byId<HTMLInputElement>('reg-address')).value = myProfile.address || '';
-      (byId<HTMLInputElement>('reg-oneliner')).value = myProfile.oneLiner || '';
-
-      signupPhoneVerified = true;
-      signupPhoneToken = '';
-      signupPhoneHash = myProfile.phoneHash || '';
-      signupPhoneMasked = myProfile.phoneMasked || '본인인증 완료';
-      regPhoneBadge.textContent = '인증완료';
-      regPhoneBadge.className = 'phone-badge verified';
-      regPhoneControls.classList.add('hidden');
-      setStatusBox('reg-phone-status', `계정 본인인증 완료 (${signupPhoneMasked})`, 'ok');
-
-      draftPhotos = Array.isArray(myProfile.photos) ? myProfile.photos.filter(isSafeImageDataUrl).slice(0, 3) : [];
-    } else {
-      (byId<HTMLInputElement>('reg-nick')).value = '';
-      (byId<HTMLInputElement>('reg-age')).value = '25';
-      (byId<HTMLInputElement>('reg-ideal')).value = '';
-      (byId<HTMLInputElement>('reg-interest')).value = '';
-      (byId<HTMLInputElement>('reg-address')).value = '';
-      (byId<HTMLInputElement>('reg-oneliner')).value = '';
-
-      if (preVerifiedPhone) {
-        signupPhoneVerified = true;
-        signupPhoneToken = 'firebase_phone_verified';
-        signupPhoneHash = preVerifiedPhone.uid;
-        signupPhoneMasked = preVerifiedPhone.masked;
-        regPhoneBadge.textContent = '인증완료';
-        regPhoneBadge.className = 'phone-badge verified';
-        regPhoneControls.classList.add('hidden');
-        setStatusBox('reg-phone-status', `휴대폰 SMS 본인인증 완료 (${signupPhoneMasked})`, 'ok');
-      } else {
-        signupPhoneVerified = false;
-        signupPhoneToken = '';
-        signupPhoneHash = '';
-        signupPhoneMasked = '';
-        regPhoneInput.value = '';
-        regOtpInput.value = '';
-        regPhoneBadge.textContent = '미인증';
-        regPhoneBadge.className = 'phone-badge pending';
-        regPhoneControls.classList.remove('hidden');
-        regOtpRow.classList.add('hidden');
-        regOtpPreview.classList.add('hidden');
-        setStatusBox('reg-phone-status', '', '');
-      }
-
-      draftPhotos = [];
+    regNickInput.value = isAdminUser ? '관리자' : myProfile.name;
+    regNickInput.disabled = isAdminUser;
+    if (isAdminUser) {
+      setStatusBox('reg-nick-status', "관리자 계정의 닉네임은 '관리자'로 고정됩니다.", 'info');
     }
+    (byId<HTMLInputElement>('reg-age')).value = String(myProfile.age);
+    (byId<HTMLSelectElement>('reg-gender')).value = myProfile.gender;
+    (byId<HTMLSelectElement>('reg-mbti')).value = myProfile.mbti;
+    (byId<HTMLInputElement>('reg-ideal')).value = myProfile.ideal;
+    (byId<HTMLInputElement>('reg-interest')).value = myProfile.interest;
+    (byId<HTMLInputElement>('reg-address')).value = myProfile.address || '';
+    (byId<HTMLInputElement>('reg-oneliner')).value = myProfile.oneLiner || '';
+    draftPhotos = Array.isArray(myProfile.photos) ? myProfile.photos.filter(isSafeImageDataUrl).slice(0, 3) : [];
+
     renderSignupPhotoSlots();
     signupModal.classList.remove('hidden');
   }
 
   addEv(authBtn, 'click', () => {
     pendingEnterAfterSignup = false;
-    openSignupModal(isMember);
+    if (isMember && myProfile) {
+      openSignupModal(true);
+    } else {
+      openLoginModal();
+    }
   });
   addEv(byId('btn-signup-close'), 'click', () => {
     pendingEnterAfterSignup = false;
-    phoneSignupPendingForm = false;
     signupModal.classList.add('hidden');
   });
   addEv(myUidBadge, 'click', () => {
@@ -3252,6 +3189,12 @@ export function initVillageApp(rootEl: HTMLElement, canvasMount: HTMLElement): (
     showToast(`내 코드 ${myProfile.uid} 복사됨! 친구에게 알려주세요.`);
   });
   addEv(byId('btn-logout'), 'click', async () => {
+    if (isAdminUser && adminBearerToken) {
+      void fetch('/api/admin/logout', {
+        method: 'POST',
+        headers: { Authorization: `Bearer ${adminBearerToken}` },
+      }).catch(() => {});
+    }
     if (firebaseUserUid) {
       await flushCloudAccountSync();
       try {
@@ -3260,6 +3203,8 @@ export function initVillageApp(rootEl: HTMLElement, canvasMount: HTMLElement): (
         console.error('Google sign out failed:', err);
       }
     }
+    isAdminUser = false;
+    adminBearerToken = '';
     localStorage.removeItem('pulse_member_profile_v1');
     myProfile = null;
     isMember = false;
@@ -3272,93 +3217,36 @@ export function initVillageApp(rootEl: HTMLElement, canvasMount: HTMLElement): (
 
   addEv(byId('signup-form'), 'submit', async (e) => {
     e.preventDefault();
+    if (!isMember || !myProfile) {
+      openLoginModal();
+      return;
+    }
     if (moderatingSlot !== null) {
       showToast('대표 사진 AI 검수가 완료될 때까지 잠시만 기다려주세요.');
       return;
     }
-    const nick = regNickInput.value.trim();
+    const nick = isAdminUser ? '관리자' : regNickInput.value.trim();
     if (!nick) return;
+    if (isReservedAdminNickname(nick, isAdminUser)) {
+      setStatusBox('reg-nick-status', "'관리자' 닉네임은 관리자 전용으로 사용할 수 없습니다.", 'err');
+      showToast("'관리자' 닉네임은 사용할 수 없습니다.");
+      regNickInput.focus();
+      return;
+    }
     if (hasBadWord(nick)) {
       setStatusBox('reg-nick-status', '닉네임에 부적절한 표현은 사용할 수 없습니다.', 'err');
       showToast('닉네임에 부적절한 표현은 사용할 수 없습니다.');
       regNickInput.focus();
       return;
     }
-    if (isLocalNickDuplicate(nick)) {
-      setStatusBox('reg-nick-status', '이미 사용 중인 닉네임입니다. 다른 닉네임을 입력해주세요.', 'err');
-      showToast('이미 사용 중인 닉네임입니다. 다른 닉네임을 입력해주세요.');
-      regNickInput.focus();
-      return;
-    }
 
-    const nextUid = myProfile?.uid || genUid();
-
-    if (!isEditMode) {
-      if (!signupPhoneVerified || !signupPhoneToken) {
-        setStatusBox('reg-phone-status', '1인 다중 아이디 방지를 위해 휴대폰 SMS 본인인증을 먼저 완료해주세요.', 'err');
-        showToast('휴대폰 SMS 본인인증을 먼저 완료해주세요!');
-        return;
-      }
-      if (signupPhoneToken === 'firebase_phone_verified') {
-        try {
-          const updResp = await fetch('/api/auth/nickname/update', {
-            method: 'POST',
-            headers: { 'Content-Type': 'application/json' },
-            body: JSON.stringify({
-              phoneHash: signupPhoneHash,
-              uid: nextUid,
-              oldNickname: '',
-              newNickname: nick,
-            }),
-          });
-          const updData = (await updResp.json().catch(() => ({}))) as { ok?: boolean; error?: string };
-          if (!updResp.ok || !updData.ok) {
-            setStatusBox('reg-nick-status', `${updData.error || '이미 사용 중인 닉네임입니다. 다른 닉네임을 입력해주세요.'}`, 'err');
-            showToast(`${updData.error || '이미 사용 중인 닉네임입니다.'}`);
-            regNickInput.focus();
-            return;
-          }
-        } catch {
-          showToast('서버 연결에 실패했습니다. 잠시 후 다시 시도해주세요.');
-          return;
-        }
-      } else {
-        try {
-          const regResp = await fetch('/api/auth/phone/register', {
-            method: 'POST',
-            headers: { 'Content-Type': 'application/json' },
-            body: JSON.stringify({ phoneToken: signupPhoneToken, nickname: nick, uid: nextUid }),
-          });
-          const regData = (await regResp.json().catch(() => ({}))) as {
-            ok?: boolean;
-            error?: string;
-            phoneHash?: string;
-            duplicateNickname?: boolean;
-          };
-          if (!regResp.ok || !regData.ok) {
-            if (regData.duplicateNickname) {
-              setStatusBox('reg-nick-status', `${regData.error || '이미 사용 중인 닉네임입니다. 다른 닉네임을 입력해주세요.'}`, 'err');
-              showToast(`${regData.error || '이미 사용 중인 닉네임입니다.'}`);
-              regNickInput.focus();
-              return;
-            }
-            setStatusBox('reg-phone-status', `${regData.error || '휴대폰 번호 등록에 실패했습니다.'}`, 'err');
-            showToast(`${regData.error || '휴대폰 인증을 다시 진행해주세요.'}`);
-            return;
-          }
-          if (regData.phoneHash) signupPhoneHash = regData.phoneHash;
-        } catch {
-          showToast('서버 연결에 실패했습니다. 잠시 후 다시 시도해주세요.');
-          return;
-        }
-      }
-    } else if (myProfile && normalizeNickKey(nick) !== normalizeNickKey(myProfile.name)) {
+    if (!isAdminUser && normalizeNickKey(nick) !== normalizeNickKey(myProfile.name)) {
       try {
         const updResp = await fetch('/api/auth/nickname/update', {
           method: 'POST',
           headers: { 'Content-Type': 'application/json' },
           body: JSON.stringify({
-            phoneHash: myProfile.phoneHash,
+            phoneHash: myProfile.phoneHash || firebaseUserUid || myProfile.uid,
             uid: myProfile.uid,
             oldNickname: myProfile.name,
             newNickname: nick,
@@ -3391,59 +3279,32 @@ export function initVillageApp(rootEl: HTMLElement, canvasMount: HTMLElement): (
     }
 
     myProfile = {
-      uid: nextUid,
+      ...myProfile,
       name: nick,
       age: parseInt(byId<HTMLInputElement>('reg-age').value, 10) || 25,
       gender: (byId<HTMLSelectElement>('reg-gender').value as '남성' | '여성') || '남성',
       mbti: byId<HTMLSelectElement>('reg-mbti').value,
       ideal: byId<HTMLInputElement>('reg-ideal').value.trim() || '대화 잘 통하는 분',
       interest: byId<HTMLInputElement>('reg-interest').value.trim() || '음악 · 라운지',
-      status: myProfile?.status || '',
+      status: myProfile.status || '',
       address: rawAddress,
       oneLiner: rawOneLiner,
-      phoneHash: signupPhoneHash || myProfile?.phoneHash,
-      phoneMasked: signupPhoneMasked || myProfile?.phoneMasked,
-      photos: [...draftPhotos],
+      photos: [...draftPhotos.filter(isSafeImageDataUrl).slice(0, 3)],
+      isAdmin: isAdminUser,
     };
-    isMember = true;
-    const isBrandNewPhoneCloud = !isEditMode && signupPhoneToken === 'firebase_phone_verified' && Boolean(firebaseUserUid);
-    phoneSignupPendingForm = false;
     try {
       localStorage.setItem('pulse_member_profile_v1', JSON.stringify(myProfile));
     } catch {
-      showToast('저장 공간이 부족해 일부 사진이 저장되지 않을 수 있습니다.');
-    }
-    if (myProfile.phoneHash) {
-      registeredPhoneAccounts[myProfile.phoneHash] = myProfile;
-      savePhoneAccounts();
-    }
-    const activeW = getActiveWallet();
-    if (isBrandNewPhoneCloud && firebaseUserUid) {
-      cloudUserDocExists = false;
-      await flushCloudAccountSync();
-      if (cloudUserDocExists && activeW) {
-        void appendCloudCoinTransaction(
-          firebaseUserUid,
-          SIGNUP_BONUS_COINS,
-          activeW.balance,
-          '휴대폰 클라우드 회원가입 웰컴 보너스',
-          'bonus'
-        ).catch(() => {});
-      }
-    } else {
-      scheduleCloudSync(400);
+      showToast('저장 공간이 부족해 일부 사진이 로컬에 저장되지 않을 수 있습니다.');
     }
     syncAuthUI();
+    void flushCloudAccountSync();
     signupModal.classList.add('hidden');
     if (pendingEnterAfterSignup) {
       pendingEnterAfterSignup = false;
       enterWorldFromOverlay();
     }
-    showToast(
-      isEditMode
-        ? '프로필이 수정되었습니다!'
-        : `${myProfile.name}님 환영합니다! 코드 ${myProfile.uid} 발급 + 가입 보너스 ${fmtCoins(SIGNUP_BONUS_COINS)} 지급!`
-    );
+    showToast('프로필과 대표 사진이 실시간으로 저장되었습니다!');
     audio.playSfx(620, 980, 0.16);
   });
 
@@ -3589,14 +3450,31 @@ export function initVillageApp(rootEl: HTMLElement, canvasMount: HTMLElement): (
     else renderFriendRequestsInbox();
   }
 
+  function getTotalUnreadDmCount(): number {
+    return Object.values(dmUnreadMap).reduce((s, n) => s + (n > 0 ? n : 0), 0);
+  }
+
   function syncFriendAlarmBadges() {
     const inCount = incomingFriendReqs.length;
     const outCount = outgoingFriendReqs.length;
+    const dmUnread = getTotalUnreadDmCount();
+    const totalMenuNotif = inCount + dmUnread;
+    const totalLabel = totalMenuNotif > 99 ? '99+' : String(totalMenuNotif);
     const inLabel = inCount > 99 ? '99+' : String(inCount);
-    [menuNotifBadge, mobileMenuNotifBadge, btnFriendsBadge, friendsReqTabBadge].forEach((el) => {
+    const dmLabel = dmUnread > 99 ? '99+' : String(dmUnread);
+    [menuNotifBadge, mobileMenuNotifBadge].forEach((el) => {
+      el.textContent = totalLabel;
+      el.classList.toggle('hidden', totalMenuNotif === 0);
+    });
+    [btnFriendsBadge, friendsReqTabBadge].forEach((el) => {
       el.textContent = inLabel;
       el.classList.toggle('hidden', inCount === 0);
     });
+    const dmListBadge = rootEl.querySelector<HTMLElement>('#btn-dm-list-badge');
+    if (dmListBadge) {
+      dmListBadge.textContent = dmLabel;
+      dmListBadge.classList.toggle('hidden', dmUnread === 0);
+    }
     friendsReqOutBadge.textContent = `보낸 ${outCount}`;
     friendsReqOutBadge.classList.toggle('hidden', outCount === 0);
     friendReqInCount.textContent = `(${inCount})`;
@@ -3631,15 +3509,7 @@ export function initVillageApp(rootEl: HTMLElement, canvasMount: HTMLElement): (
         return { profile: rp.profile, isOnlineReal: true };
       }
     }
-    const all = [...plazaNpcs, ...club1Npcs, ...club2Npcs];
-    const f = all.find(
-      (a) =>
-        a.profile &&
-        (a.profile.uid.toLowerCase() === q ||
-          a.profile.uid.toLowerCase() === qWithHash ||
-          a.profile.name.toLowerCase() === q)
-    );
-    return f && f.profile ? { profile: f.profile, isOnlineReal: false } : null;
+    return null;
   }
 
   function commitAcceptedFriend(prof: UserProfile) {
@@ -3668,8 +3538,8 @@ export function initVillageApp(rootEl: HTMLElement, canvasMount: HTMLElement): (
   function addFriendProfile(prof: UserProfile) {
     if (!prof) return;
     if (!isMember || !myProfile) {
-      showToast('친구 요청은 회원가입 후 이용할 수 있습니다.');
-      openSignupModal(false);
+      showToast('친구 요청은 구글 로그인 후 이용할 수 있습니다.');
+      openLoginModal();
       return;
     }
     if (isSameFriendTarget(prof.uid, prof.name, myProfile.uid, myProfile.name)) {
@@ -3684,7 +3554,6 @@ export function initVillageApp(rootEl: HTMLElement, canvasMount: HTMLElement): (
       showToast(`${prof.name}님에게 이미 친구 요청을 보냈습니다. 친구 요청함에서 확인하세요.`);
       return;
     }
-    // If they already sent us a request, accept it immediately!
     const existingIncoming = incomingFriendReqs.find((r) =>
       isSameFriendTarget(r.fromUid, r.fromName, prof.uid, prof.name)
     );
@@ -3692,10 +3561,6 @@ export function initVillageApp(rootEl: HTMLElement, canvasMount: HTMLElement): (
       wsSend({ type: 'friend:accept', reqId: existingIncoming.reqId });
       return;
     }
-
-    const isNpcProfile = [...plazaNpcs, ...club1Npcs, ...club2Npcs].some(
-      (a) => a.profile && isSameFriendTarget(a.profile.uid, a.profile.name, prof.uid, prof.name)
-    );
 
     const localReqId = `freq_local_${Date.now()}_${Math.random().toString(36).slice(2, 6)}`;
     const outReq: ClientFriendReq = {
@@ -3706,18 +3571,16 @@ export function initVillageApp(rootEl: HTMLElement, canvasMount: HTMLElement): (
       toUid: prof.uid,
       toName: prof.name,
       createdAt: Date.now(),
-      isNpc: isNpcProfile,
     };
 
-    // Optimistically record in outgoing 친구 요청함 immediately & persist so it NEVER vanishes
     outgoingFriendReqs.push(outReq);
     saveOutgoingFriendReqs();
     syncFriendAlarmBadges();
     renderFriendRequestsInbox();
-    showToast(`${prof.name} (${prof.uid})님에게 친구 요청을 보냈습니다. 친구 요청함에서 확인할 수 있습니다.`);
+    showToast(`${prof.name}${prof.uid ? ` (${prof.uid})` : ''}님에게 친구 요청을 보냈습니다. 친구 요청함에서 확인할 수 있습니다.`);
     audio.playSfx(520, 760, 0.1);
 
-    if (wsConnected && !isNpcProfile) {
+    if (wsConnected) {
       lastOptimisticReqId = localReqId;
       wsSend({
         type: 'friend:request',
@@ -3736,22 +3599,9 @@ export function initVillageApp(rootEl: HTMLElement, canvasMount: HTMLElement): (
           status: myProfile.status,
           address: myProfile.address || '',
           oneLiner: myProfile.oneLiner || '',
+          photos: Array.isArray(myProfile.photos) ? myProfile.photos.filter(isSafeImageDataUrl).slice(0, 3) : [],
         },
       });
-      return;
-    }
-
-    if (isNpcProfile) {
-      // Give player plenty of time (12s) to inspect or cancel in 보낸 친구 요청함 before NPC accepts
-      setTmo(() => {
-        const idx = outgoingFriendReqs.findIndex((r) => r.reqId === localReqId);
-        if (idx < 0) return;
-        outgoingFriendReqs.splice(idx, 1);
-        saveOutgoingFriendReqs();
-        commitAcceptedFriend(prof);
-        showToast(`[친구 알림] ${prof.name}님이 친구 요청을 수락했습니다!`);
-        playFriendAlarmSound();
-      }, 12000);
     }
   }
 
@@ -4011,12 +3861,27 @@ export function initVillageApp(rootEl: HTMLElement, canvasMount: HTMLElement): (
     let found = matched ? matched.profile : null;
     if (!found) {
       if (normalizedQ.startsWith('#') && normalizedQ.length >= 4) {
-        found = mkNpcProfile(`유저_${normalizedQ.slice(1)}`, Math.random() > 0.5 ? 'female' : 'male');
-        found.uid = normalizedQ;
+        found = {
+          uid: normalizedQ,
+          name: `유저_${normalizedQ.slice(1)}`,
+          age: 25,
+          gender: '남성',
+          mbti: 'ENFP',
+          ideal: '즐거운 대화',
+          interest: 'PLAY GROUND',
+          status: '접속 대기',
+        };
       } else if (normalizedQ.length >= 2) {
-        // Allow sending a real friend request to an offline/other-village member by nickname
-        found = mkNpcProfile(normalizedQ, 'male');
-        found.uid = '';
+        found = {
+          uid: '',
+          name: normalizedQ,
+          age: 25,
+          gender: '남성',
+          mbti: 'ENFP',
+          ideal: '즐거운 대화',
+          interest: 'PLAY GROUND',
+          status: '접속 대기',
+        };
       } else {
         showToast('해당 코드(#12345) 또는 닉네임을 찾을 수 없습니다.');
         return;
@@ -4180,32 +4045,134 @@ export function initVillageApp(rootEl: HTMLElement, canvasMount: HTMLElement): (
     audio.playSfx(520, 680, 0.06);
   });
 
-  const ambientChats = [
-    ['도윤', '여기 빌리지 광장 너무 아기자기하고 좋다'],
-    ['지아', '누구 2인승 오픈카 같이 타실 분? G키로 동승 요청해봐요'],
-    ['현우', '스타일 샵에서 모자랑 피부톤 바꿨는데 완전 맘에 들어요!'],
-    ['하린', 'CLUB PULSE VIP 테이블 샴페인걸 쇼 대박'],
-    ['로라', 'CLUB NOIR 360° 무대 별빛 분위기 최고'],
-  ];
-  setInt(() => {
-    if (Math.random() > 0.55) {
-      const [n, m] = ambientChats[Math.floor(Math.random() * ambientChats.length)];
-      if (!blockedUsers.includes(n)) addChat(n, m);
-    }
-  }, 14000);
-
-  // 1:1 DM System
+  // 1:1 DM System (Real-Time WebSocket Player-to-Player)
   let activeDmPartner: UserProfile | null = null;
   let dmReqPartner: UserProfile | null = null;
   const dmPanel = byId('dm-panel');
   const dmMessages = byId('dm-messages');
   const dmReqCard = byId('dm-request-card');
   const dmListModal = byId('modal-dm-list');
+  const dmNotifyBanner = byId('dm-notify-banner');
+  const dmNotifySender = byId('dm-notify-sender');
+  const dmNotifyPreview = byId('dm-notify-preview');
+
+  function isFriendUid(uid: string, name?: string): boolean {
+    if (!friendsList.length) return false;
+    return friendsList.some((f) => isSameFriendTarget(f.uid, f.name, uid, name || ''));
+  }
+
+  function showDmNotifyBanner(partner: UserProfile, text: string) {
+    dmNotifyPartner = partner;
+    dmNotifySender.textContent = `${partner.name}님에게서 새 메시지가 도착했어요`;
+    dmNotifyPreview.textContent = text.slice(0, 60);
+    dmNotifyBanner.classList.remove('hidden');
+    if (dmNotifyTimer !== null) window.clearTimeout(dmNotifyTimer);
+    dmNotifyTimer = setTmo(() => {
+      dmNotifyBanner.classList.add('hidden');
+      dmNotifyTimer = null;
+    }, 6500);
+  }
+
+  addEv(dmNotifyBanner, 'click', () => {
+    dmNotifyBanner.classList.add('hidden');
+    if (dmNotifyTimer !== null) {
+      window.clearTimeout(dmNotifyTimer);
+      dmNotifyTimer = null;
+    }
+    if (dmNotifyPartner) {
+      openDmSession(dmNotifyPartner);
+    }
+  });
+
+  function handleIncomingDmRequest(msg: Record<string, unknown>) {
+    const reqId = typeof msg.reqId === 'string' ? msg.reqId : '';
+    const fromUid = typeof msg.fromUid === 'string' ? msg.fromUid : '';
+    const fromName = typeof msg.fromName === 'string' ? msg.fromName : '유저';
+    if (!reqId || !fromUid || blockedUsers.includes(fromName)) return;
+    const rawProf = msg.fromProfile && typeof msg.fromProfile === 'object' ? (msg.fromProfile as Record<string, unknown>) : null;
+    const prof = buildNetProfile(rawProf, fromName, fromUid);
+    prof.uid = fromUid;
+    prof.name = fromName;
+    pendingDmRequest = { reqId, fromUid, fromName, fromProfile: prof };
+    dmReqPartner = prof;
+    byId('dm-req-name').textContent = prof.name;
+    byId('dm-req-meta').textContent = `${prof.uid} · ${prof.age}세 · ${prof.gender} · ${prof.mbti}`;
+    dmReqCard.classList.remove('hidden');
+    playFriendAlarmSound();
+    showToast(`${prof.name}님이 1:1 대화를 신청했습니다! 수락/거절을 선택해주세요.`);
+  }
+
+  function handleIncomingDmAccepted(msg: Record<string, unknown>) {
+    dmUnlockPendingUid = null;
+    const byAcceptor = Boolean(msg.byAcceptor);
+    const rawPartner = msg.partner && typeof msg.partner === 'object' ? (msg.partner as Record<string, unknown>) : null;
+    const pUid = typeof rawPartner?.uid === 'string' && rawPartner.uid ? rawPartner.uid : '';
+    const pName = typeof rawPartner?.name === 'string' && rawPartner.name ? rawPartner.name : '상대방';
+    if (!pUid) return;
+    const partner = buildNetProfile(rawPartner, pName, pUid);
+    partner.uid = pUid;
+    partner.name = pName;
+
+    if (!byAcceptor && !isFriendUid(partner.uid, partner.name) && !isDmPartnerUnlocked(partner.uid) && !isAdminUser) {
+      spendCoins(DM_UNLOCK_COST, `${partner.name}님 1:1 대화 최초 해금`);
+    }
+    markDmPartnerUnlocked(partner.uid);
+    showToast(
+      byAcceptor
+        ? `${partner.name}님과의 1:1 대화를 수락했습니다!`
+        : `${partner.name}님이 1:1 대화를 수락했습니다!`
+    );
+    openDmSession(partner);
+  }
+
+  function handleIncomingDmDeclined(msg: Record<string, unknown>) {
+    dmUnlockPendingUid = null;
+    const targetName = typeof msg.targetName === 'string' ? msg.targetName : '상대방';
+    showToast(`${targetName}님이 1:1 대화 신청을 거절했습니다.`);
+  }
+
+  function handleIncomingDmMessage(msg: Record<string, unknown>) {
+    const fromUid = typeof msg.fromUid === 'string' ? msg.fromUid : '';
+    const fromName = typeof msg.fromName === 'string' ? msg.fromName : '유저';
+    const text = typeof msg.text === 'string' ? msg.text : '';
+    if (!fromUid || !text || blockedUsers.includes(fromName)) return;
+    const rawProf = msg.fromProfile && typeof msg.fromProfile === 'object' ? (msg.fromProfile as Record<string, unknown>) : null;
+    const partner = buildNetProfile(rawProf, fromName, fromUid);
+    partner.uid = fromUid;
+    partner.name = fromName;
+
+    if (!dmHistoryMap[fromUid]) {
+      dmHistoryMap[fromUid] = {
+        profile: partner,
+        messages: [{ text: `${partner.name}님과 1:1 대화가 시작되었습니다.`, who: 'system' }],
+        updatedAt: Date.now(),
+        pinned: false,
+      };
+    } else {
+      dmHistoryMap[fromUid].profile = partner;
+    }
+    dmHistoryMap[fromUid].messages.push({ text, who: 'partner' });
+    dmHistoryMap[fromUid].updatedAt = Date.now();
+    saveDmHistory();
+
+    if (activeDmPartner && activeDmPartner.uid === fromUid && !dmPanel.classList.contains('hidden')) {
+      renderDmBubble(text, 'partner');
+      audio.playSfx(660, 880, 0.08);
+    } else {
+      dmUnreadMap[fromUid] = (dmUnreadMap[fromUid] || 0) + 1;
+      syncFriendAlarmBadges();
+      playFriendAlarmSound();
+      showDmNotifyBanner(partner, text);
+    }
+    if (!dmListModal.classList.contains('hidden')) {
+      renderDmListModal();
+    }
+  }
 
   function openDmSession(partner: UserProfile) {
     if (!isMember) {
-      showToast('1:1 대화는 회원가입 후 이용 가능합니다!');
-      openSignupModal(false);
+      showToast('1:1 대화는 구글 로그인 후 이용 가능합니다!');
+      openLoginModal();
       return;
     }
     if (blockedUsers.includes(partner.name)) {
@@ -4213,6 +4180,10 @@ export function initVillageApp(rootEl: HTMLElement, canvasMount: HTMLElement): (
       return;
     }
     activeDmPartner = partner;
+    if (dmUnreadMap[partner.uid]) {
+      delete dmUnreadMap[partner.uid];
+      syncFriendAlarmBadges();
+    }
     byId('dm-partner-name').textContent = partner.name;
     byId('dm-partner-meta').textContent = `${partner.uid} · ${partner.age}세 · ${partner.gender} · ${partner.mbti}`;
     if (!dmHistoryMap[partner.uid]) {
@@ -4458,12 +4429,6 @@ export function initVillageApp(rootEl: HTMLElement, canvasMount: HTMLElement): (
     if (activeDmPartner) addFriendProfile(activeDmPartner);
   });
 
-  const dmReplies = [
-    '안녕하세요! 반가워요! 여기 빌리지 분위기 너무 좋지 않아요?',
-    '오 저도 같은 취향이에요! 같이 분수대 앞이나 클럽 구경할까요?',
-    '캐릭터 스타일 너무 귀여우세요! 부티크에서 꾸미신 건가요?',
-    '2인승 오픈카나 바구니 자전거 드라이브 같이 가요!',
-  ];
   addEv(byId('dm-form'), 'submit', (e) => {
     e.preventDefault();
     const inp = byId<HTMLInputElement>('dm-input');
@@ -4474,42 +4439,25 @@ export function initVillageApp(rootEl: HTMLElement, canvasMount: HTMLElement): (
       appendDmMsg('부적절한 표현은 전송할 수 없습니다.', 'warn');
       return;
     }
+    if (!wsConnected) {
+      appendDmMsg('서버와 연결 중입니다. 잠시 후 다시 시도해주세요.', 'warn');
+      return;
+    }
     appendDmMsg(txt, 'me');
     inp.value = '';
     markUserActive();
-    const who = activeDmPartner;
-    setTmo(() => {
-      if (activeDmPartner && activeDmPartner.uid === who.uid) {
-        appendDmMsg(dmReplies[Math.floor(Math.random() * dmReplies.length)], 'partner');
-        audio.playSfx(660, 880, 0.08);
-      }
-    }, 1000 + Math.random() * 800);
+    wsSend({
+      type: 'dm:send',
+      targetUid: activeDmPartner.uid,
+      text: txt,
+      isFriend: isFriendUid(activeDmPartner.uid, activeDmPartner.name),
+    });
+    audio.playSfx(520, 680, 0.05);
   });
 
-  // Incoming DM invitation
-  setInt(() => {
-    if (!inWorldActive || !isMember || activeDmPartner || !dmReqCard.classList.contains('hidden')) return;
-    if (Math.random() > 0.72) {
-      const pool = (
-        currentWorld === 'plaza'
-          ? plazaNpcs
-          : currentWorld === 'club1'
-            ? club1Npcs
-            : currentWorld === 'club2'
-              ? club2Npcs
-              : []
-      ).filter((n) => n.profile && !blockedUsers.includes(n.profile.name));
-      if (!pool.length) return;
-      dmReqPartner = pool[Math.floor(Math.random() * pool.length)].profile;
-      if (!dmReqPartner) return;
-      byId('dm-req-name').textContent = dmReqPartner.name;
-      byId('dm-req-meta').textContent = `${dmReqPartner.age}세 · ${dmReqPartner.gender} · ${dmReqPartner.mbti} · ${dmReqPartner.status}`;
-      dmReqCard.classList.remove('hidden');
-      audio.playSfx(740, 980, 0.14);
-    }
-  }, 30000);
-
   function isDmPartnerUnlocked(uid: string): boolean {
+    if (isAdminUser) return true;
+    if (isFriendUid(uid)) return true;
     if (dmHistoryMap[uid]) return true;
     const w = getActiveWallet();
     return Boolean(w && w.unlockedDmUids.includes(uid));
@@ -4530,14 +4478,24 @@ export function initVillageApp(rootEl: HTMLElement, canvasMount: HTMLElement): (
   });
   addEv(byId('btn-dm-accept'), 'click', () => {
     dmReqCard.classList.add('hidden');
-    if (dmReqPartner) {
+    if (pendingDmRequest) {
+      const req = pendingDmRequest;
+      pendingDmRequest = null;
+      dmReqPartner = null;
+      wsSend({ type: 'dm:accept', reqId: req.reqId });
+    } else if (dmReqPartner) {
       markDmPartnerUnlocked(dmReqPartner.uid);
       openDmSession(dmReqPartner);
+      dmReqPartner = null;
     }
-    dmReqPartner = null;
   });
   addEv(byId('btn-dm-decline'), 'click', () => {
     dmReqCard.classList.add('hidden');
+    if (pendingDmRequest) {
+      const req = pendingDmRequest;
+      pendingDmRequest = null;
+      wsSend({ type: 'dm:decline', reqId: req.reqId });
+    }
     showToast('1:1 대화 신청을 거절했습니다.');
     dmReqPartner = null;
   });
@@ -4551,13 +4509,14 @@ export function initVillageApp(rootEl: HTMLElement, canvasMount: HTMLElement): (
     if (!name || blockedUsers.includes(name)) return;
     blockedUsers.push(name);
     saveBlocked();
-    [...plazaNpcs, ...club1Npcs, ...club2Npcs].forEach((n) => {
-      if (n.name === name) n.group.visible = false;
-    });
+    for (const rp of remotePlayers.values()) {
+      if (rp.name === name) rp.av.group.visible = false;
+    }
     if (activeDmPartner && activeDmPartner.name === name) closeDmPanel();
     if (dmReqPartner && dmReqPartner.name === name) {
       dmReqCard.classList.add('hidden');
       dmReqPartner = null;
+      pendingDmRequest = null;
     }
     showToast(`${name}님을 차단했습니다.`);
   }
@@ -4612,9 +4571,9 @@ export function initVillageApp(rootEl: HTMLElement, canvasMount: HTMLElement): (
       row.querySelector('button')!.addEventListener('click', () => {
         blockedUsers = blockedUsers.filter((u) => u !== name);
         saveBlocked();
-        [...plazaNpcs, ...club1Npcs, ...club2Npcs].forEach((n) => {
-          if (n.name === name) n.group.visible = true;
-        });
+        for (const rp of remotePlayers.values()) {
+          if (rp.name === name) rp.av.group.visible = shouldShowRemotePlayer(rp.id, rp.world, rp.name);
+        }
         renderBlocklist();
         showToast(`${name}님의 차단을 해제했습니다.`);
       });
@@ -4634,8 +4593,8 @@ export function initVillageApp(rootEl: HTMLElement, canvasMount: HTMLElement): (
   function openUserProfile(prof: UserProfile | null) {
     if (!prof) return;
     if (!isMember) {
-      showToast('다른 유저의 상세 프로필은 회원가입 후 열람할 수 있습니다!');
-      openSignupModal(false);
+      showToast('다른 유저의 상세 프로필은 구글 로그인 후 열람할 수 있습니다!');
+      openLoginModal();
       return;
     }
     if (blockedUsers.includes(prof.name)) {
@@ -4684,10 +4643,13 @@ export function initVillageApp(rootEl: HTMLElement, canvasMount: HTMLElement): (
       photosEl.classList.add('hidden');
     }
 
-    const isFreeDm = isDmPartnerUnlocked(prof.uid) || Boolean(dmReqPartner && dmReqPartner.uid === prof.uid);
-    byId('btn-profile-dm').textContent = isFreeDm
-      ? '1:1 대화 (무료)'
-      : `1:1 대화 신청 (최초 ${fmtCoins(DM_UNLOCK_COST)})`;
+    const isFriend = isFriendUid(prof.uid, prof.name);
+    const isFreeDm = isFriend || isDmPartnerUnlocked(prof.uid) || Boolean(pendingDmRequest && pendingDmRequest.fromUid === prof.uid);
+    byId('btn-profile-dm').textContent = isFriend
+      ? '1:1 대화 (친구 바로 대화)'
+      : isFreeDm
+        ? '1:1 대화 (무료)'
+        : `1:1 대화 신청 (수락 시 ${fmtCoins(DM_UNLOCK_COST)})`;
 
     profileModal.classList.remove('hidden');
   }
@@ -4697,21 +4659,25 @@ export function initVillageApp(rootEl: HTMLElement, canvasMount: HTMLElement): (
     profileModal.classList.add('hidden');
     if (!viewingProfile) return;
     if (!isMember) {
-      showToast('1:1 대화는 회원 로그인 후 이용 가능합니다!');
+      showToast('1:1 대화는 구글 로그인 후 이용 가능합니다!');
       openLoginModal();
       return;
     }
     const target = viewingProfile;
-    const isIncomingFromTarget = Boolean(dmReqPartner && dmReqPartner.uid === target.uid);
-    if (isIncomingFromTarget) {
-      dmReqCard.classList.add('hidden');
+    if (pendingDmRequest && pendingDmRequest.fromUid === target.uid) {
+      const req = pendingDmRequest;
+      pendingDmRequest = null;
       dmReqPartner = null;
-      markDmPartnerUnlocked(target.uid);
+      dmReqCard.classList.add('hidden');
+      wsSend({ type: 'dm:accept', reqId: req.reqId });
+      return;
+    }
+    if (isFriendUid(target.uid, target.name) || isDmPartnerUnlocked(target.uid) || isAdminUser) {
       openDmSession(target);
       return;
     }
-    if (isDmPartnerUnlocked(target.uid)) {
-      openDmSession(target);
+    if (!wsConnected) {
+      showToast('서버 연결을 확인 중입니다. 잠시 후 다시 시도해주세요.');
       return;
     }
     if (dmUnlockPendingUid === target.uid) {
@@ -4725,19 +4691,7 @@ export function initVillageApp(rootEl: HTMLElement, canvasMount: HTMLElement): (
       return;
     }
     dmUnlockPendingUid = target.uid;
-    showToast(`${target.name}님에게 1:1 대화를 신청했습니다... (수락 시 최초 1회 ${fmtCoins(DM_UNLOCK_COST)} 차감)`);
-    setTmo(() => {
-      dmUnlockPendingUid = null;
-      if (disposed || !isMember || !inWorldActive) return;
-      if (!spendCoins(DM_UNLOCK_COST, `${target.name}님 1:1 대화 최초 해금`)) {
-        showToast(`보유 코인이 부족하여 1:1 대화를 시작할 수 없습니다. (${fmtCoins(DM_UNLOCK_COST)} 필요)`);
-        openCoinShopModal();
-        return;
-      }
-      markDmPartnerUnlocked(target.uid);
-      showToast(`${target.name}님이 수락했습니다! ${fmtCoins(DM_UNLOCK_COST)} 차감 · 이후 무료 대화`);
-      openDmSession(target);
-    }, 650);
+    wsSend({ type: 'dm:request', targetUid: target.uid, targetName: target.name });
   });
   addEv(byId('btn-profile-friend'), 'click', () => {
     if (viewingProfile) addFriendProfile(viewingProfile);
@@ -4853,8 +4807,17 @@ export function initVillageApp(rootEl: HTMLElement, canvasMount: HTMLElement): (
   }
 
   function openCheckout(items: CheckoutItem[], onSuccess: () => void) {
+    if (isAdminUser) {
+      items.forEach((it) => {
+        if (!it.key.startsWith('vip_pass_')) unlocked.add(it.key);
+      });
+      saveUnlocked();
+      syncDockLocks();
+      onSuccess();
+      return;
+    }
     if (!isMember) {
-      showToast('비회원은 유료 결제를 진행할 수 없습니다. 회원 로그인 또는 회원가입 후 이용해주세요!');
+      showToast('비회원은 유료 결제를 진행할 수 없습니다. 구글 로그인 후 이용해주세요!');
       openLoginModal();
       return;
     }
@@ -5074,13 +5037,14 @@ export function initVillageApp(rootEl: HTMLElement, canvasMount: HTMLElement): (
       playerStyle = { ...draftStyle };
       currentAction = playerStyle.action;
       saveStyle();
+      void flushCloudAccountSync();
       buildAppearance(player, playerStyle, fpSleeveMat, maxAniso);
       fpSkinMat.color.set(playerStyle.skinTone || '#f2c8b8');
       player.action = currentAction;
       syncDockActive();
       sendPlayerMeta();
       switchWorld(lastWorldBeforeShop, true);
-      showToast('새로운 스타일 샵 코디가 적용되었습니다!');
+      showToast('새로운 스타일 샵 코디가 저장 및 적용되었습니다!');
     };
     if (unpaid.length > 0) openCheckout(unpaid, finish);
     else finish();
@@ -5217,17 +5181,23 @@ export function initVillageApp(rootEl: HTMLElement, canvasMount: HTMLElement): (
       tmpVehOff.copy(veh.driverOff).applyAxisAngle(upAxis, veh.group.rotation.y);
       player.group.position.set(veh.group.position.x + tmpVehOff.x, tmpVehOff.y, veh.group.position.z + tmpVehOff.z);
       player.group.rotation.y = veh.group.rotation.y;
-      wsSend({
-        type: 'vehicle:spawn',
-        id: veh.id,
-        vType: garageDraft.type,
-        color: garageDraft.color,
-        wrap: garageDraft.wrap,
-        x: veh.group.position.x,
-        z: veh.group.position.z,
-        ry: veh.group.rotation.y,
-        driving: true,
-      });
+      const sendSpawn = () => {
+        wsSend({
+          type: 'vehicle:spawn',
+          id: veh.id,
+          vType: garageDraft.type,
+          color: garageDraft.color,
+          wrap: garageDraft.wrap,
+          x: veh.group.position.x,
+          z: veh.group.position.z,
+          ry: veh.group.rotation.y,
+          driving: ridingVeh === veh,
+        });
+      };
+      sendSpawn();
+      setTmo(() => {
+        if (!disposed && myVehicleEntity === veh) sendSpawn();
+      }, 340);
       showToast(`내 차량 ${veh.name} 소환 & 탑승 완료! (기존 차량은 자동 회수되었습니다)`);
     };
     if (unpaid.length > 0) openCheckout(unpaid, doSpawn);
@@ -5265,6 +5235,9 @@ export function initVillageApp(rootEl: HTMLElement, canvasMount: HTMLElement): (
       const prevWorld = currentWorld;
       clearAllMovementKeys();
       if (isFishingMode) exitFishingMode(false);
+      if (prevWorld === 'plaza' && target !== 'plaza') {
+        standUpFromPlazaBench(true);
+      }
       if ((prevWorld === 'club1' || prevWorld === 'club2') && target !== prevWorld) {
         standUpFromVipTable(true);
         clearSessionTableOccupancy();
@@ -5602,7 +5575,6 @@ export function initVillageApp(rootEl: HTMLElement, canvasMount: HTMLElement): (
   const SLAP_DAILY_REWARD_CAP = 10;
   const SLAP_PVP_WIN_REWARD = 600;
   const SLAP_PVP_LOSE_REWARD = 100;
-  const SLAP_NPC_WIN_REWARD = 300;
   let slapFriendDuelUsed24h = 0;
   let slapFriendDuelNextResetMs = 0;
 
@@ -5623,10 +5595,12 @@ export function initVillageApp(rootEl: HTMLElement, canvasMount: HTMLElement): (
   let pendingServerSlapState: Record<string, unknown> | null = null;
 
   interface LocalSlapMatch {
-    mode: 'npc' | 'pvp';
+    mode: 'pvp';
     matchId: string;
     isParticipant: boolean;
     mySide: 'left' | 'right' | null;
+    leftPlayerId?: string;
+    rightPlayerId?: string;
     leftName: string;
     rightName: string;
     leftHp: number;
@@ -5661,20 +5635,6 @@ export function initVillageApp(rootEl: HTMLElement, canvasMount: HTMLElement): (
   let slapHitstop = 0;
   let slapFlashAlpha = 0;
   let slapCamTrackX = 0;
-  const slapNpcOpponents: Array<{ name: string; style: PlayerStyle }> = [
-    {
-      name: '챔피언 빅터',
-      style: { ...DEF_STYLE, gender: 'male', hair: 'short', hairColor: '#23242b', top: 'techwear', topColor: '#f5f1e6', bottom: 'cargo', bottomColor: '#1f2937', face: 'chic' },
-    },
-    {
-      name: '챔피언 현우',
-      style: { ...DEF_STYLE, gender: 'male', hair: 'wolf', hairColor: '#5b4332', top: 'leather', topColor: '#2c3038', bottom: 'slim', bottomColor: '#2c3038', face: 'smirk' },
-    },
-    {
-      name: '챔피언 태오',
-      style: { ...DEF_STYLE, gender: 'male', hair: 'dandy', hairColor: '#23242b', top: 'hoodie', topColor: '#e8788a', bottom: 'jogger', bottomColor: '#2c3038', face: 'sunglasses' },
-    },
-  ];
 
   function ensureSlapRewardDay(w: CoinWalletState) {
     const today = todayDateKey();
@@ -5701,6 +5661,7 @@ export function initVillageApp(rootEl: HTMLElement, canvasMount: HTMLElement): (
 
   function grantSlapCoins(amount: number, label: string): boolean {
     if (!isMember || amount <= 0) return false;
+    if (isAdminUser) return true;
     const w = getActiveWallet();
     if (!w) return false;
     ensureSlapRewardDay(w);
@@ -5717,20 +5678,26 @@ export function initVillageApp(rootEl: HTMLElement, canvasMount: HTMLElement): (
   }
 
   function syncSlapLobbyUI() {
-    if (isMember) {
+    if (isAdminUser) {
+      byId('slap-ticket-status').textContent = '관리자 무제한 참가 (보상 · 횟수 무제한)';
+    } else if (isMember) {
       const w = getActiveWallet();
       if (w) {
         ensureSlapRewardDay(w);
         byId('slap-ticket-status').textContent = `무제한 무료 참가 (일일 보상 ${w.slapRewardCount}/${SLAP_DAILY_REWARD_CAP})`;
       }
     } else {
-      byId('slap-ticket-status').textContent = '무제한 연습 가능 (회원 가입 시 코인 보상 & 랭킹)';
+      byId('slap-ticket-status').textContent = '무제한 참가 가능 (Google 로그인 시 코인 보상 & 랭킹)';
     }
-    const remFriend = Math.max(0, SLAP_FRIEND_DUEL_MAX_24H - slapFriendDuelUsed24h);
-    byId('slap-friend-limit-status').textContent =
-      remFriend > 0
-        ? `${slapFriendDuelUsed24h} / ${SLAP_FRIEND_DUEL_MAX_24H}회 사용 (남음 ${remFriend}회)`
-        : `${SLAP_FRIEND_DUEL_MAX_24H} / ${SLAP_FRIEND_DUEL_MAX_24H}회 완료 (${formatWaitHoursMins(slapFriendDuelNextResetMs)} 후 초기화)`;
+    if (isAdminUser) {
+      byId('slap-friend-limit-status').textContent = '무제한 (관리자)';
+    } else {
+      const remFriend = Math.max(0, SLAP_FRIEND_DUEL_MAX_24H - slapFriendDuelUsed24h);
+      byId('slap-friend-limit-status').textContent =
+        remFriend > 0
+          ? `${slapFriendDuelUsed24h} / ${SLAP_FRIEND_DUEL_MAX_24H}회 사용 (남음 ${remFriend}회)`
+          : `${SLAP_FRIEND_DUEL_MAX_24H} / ${SLAP_FRIEND_DUEL_MAX_24H}회 완료 (${formatWaitHoursMins(slapFriendDuelNextResetMs)} 후 초기화)`;
+    }
     byId('slap-queue-status').textContent = `${slapQueueCount}명 대기 중`;
     slapQueuePvpBtn.classList.toggle('waiting', slapQueued);
     slapQueuePvpBtn.textContent = slapQueued
@@ -5787,7 +5754,7 @@ export function initVillageApp(rootEl: HTMLElement, canvasMount: HTMLElement): (
           showToast('현재 진행 중인 경기가 끝난 뒤 초대할 수 있습니다.');
           return;
         }
-        if (slapFriendDuelUsed24h >= SLAP_FRIEND_DUEL_MAX_24H) {
+        if (!isAdminUser && slapFriendDuelUsed24h >= SLAP_FRIEND_DUEL_MAX_24H) {
           showToast(
             `친구 대전은 24시간 기준 최대 ${SLAP_FRIEND_DUEL_MAX_24H}회까지 가능합니다. (약 ${formatWaitHoursMins(slapFriendDuelNextResetMs)} 후 가능)`
           );
@@ -5977,6 +5944,7 @@ export function initVillageApp(rootEl: HTMLElement, canvasMount: HTMLElement): (
     slapMatch = null;
     slapAnimState = null;
     clearStageFighters();
+    syncFishingSoloVisibility();
     slapMatchHud.classList.add('hidden');
     slapGaugeBox.classList.add('hidden');
     slapImpactCallout.classList.add('hidden');
@@ -5992,44 +5960,6 @@ export function initVillageApp(rootEl: HTMLElement, canvasMount: HTMLElement): (
     syncSlapLobbyUI();
   }
 
-  function startNpcSlapMatch() {
-    if (slapMatch) {
-      showToast('이미 경기가 진행 중입니다.');
-      return;
-    }
-    if (slapQueued) {
-      slapQueued = false;
-      wsSend({ type: 'slap:leave' });
-    }
-    slapLobbyModal.classList.add('hidden');
-    const opp = slapNpcOpponents[Math.floor(Math.random() * slapNpcOpponents.length)];
-    spawnStageFighters(myNick, { ...playerStyle }, opp.name, opp.style);
-    slapMatch = {
-      mode: 'npc',
-      matchId: `npc_${Date.now()}`,
-      isParticipant: true,
-      mySide: 'left',
-      leftName: myNick,
-      rightName: opp.name,
-      leftHp: 100,
-      rightHp: 100,
-      turnSide: 'left',
-      round: 1,
-      maxRounds: 3,
-      turnsTaken: 0,
-      phase: 'aiming',
-      gaugeSpeed: 1.55 + Math.random() * 0.55,
-      gaugePhase: Math.random() * Math.PI * 2,
-      bestMyHit: 0,
-    };
-    player.group.visible = false;
-    byId('action-dock').classList.add('hidden');
-    controls.enabled = false;
-    syncSlapMatchHud();
-    showToast(`${opp.name}과 뺨 때리기 대결이 시작되었습니다! SPACE 키로 타격하세요.`);
-    audio.playSfx(440, 660, 0.14);
-  }
-
   function triggerSlapStrikeVisual(
     attackerSide: 'left' | 'right',
     damage: number,
@@ -6042,7 +5972,7 @@ export function initVillageApp(rootEl: HTMLElement, canvasMount: HTMLElement): (
     slapAnimState = {
       attackerSide,
       t: 0,
-      duration: p >= 0.78 || isKo ? 2.0 : 1.45,
+      duration: p >= 0.78 || isKo ? 1.9 : 1.4,
       power01: p,
       impactFired: false,
       bounceDustFired: false,
@@ -6052,116 +5982,15 @@ export function initVillageApp(rootEl: HTMLElement, canvasMount: HTMLElement): (
     };
   }
 
-  function resolveLocalNpcTurn(accuracy: number) {
-    if (!slapMatch || slapMatch.mode !== 'npc' || slapMatch.phase !== 'aiming') return;
-    const m = slapMatch;
-    m.phase = 'animating';
-    const acc = Math.max(0, Math.min(1, accuracy));
-    let damage = 14;
-    let grade = 'WEAK';
-    if (acc >= 0.94) {
-      damage = Math.round(48 + (acc - 0.94) * 165);
-      grade = 'PERFECT';
-    } else if (acc >= 0.78) {
-      damage = Math.round(35 + (acc - 0.78) * 65);
-      grade = 'CRITICAL';
-    } else if (acc >= 0.45) {
-      damage = Math.round(22 + (acc - 0.45) * 38);
-      grade = 'GOOD';
-    } else {
-      damage = Math.round(12 + acc * 22);
-      grade = 'WEAK';
-    }
-
-    const attackerSide = m.turnSide;
-    if (attackerSide === 'left') {
-      m.rightHp = Math.max(0, m.rightHp - damage);
-      if (damage > m.bestMyHit) m.bestMyHit = damage;
-    } else {
-      m.leftHp = Math.max(0, m.leftHp - damage);
-    }
-    m.turnsTaken += 1;
-    const isKo = m.leftHp <= 0 || m.rightHp <= 0;
-    triggerSlapStrikeVisual(attackerSide, damage, grade, acc, isKo);
-    syncSlapMatchHud();
-
-    const mId = m.matchId;
-    setTmo(() => {
-      if (!slapMatch || slapMatch.matchId !== mId) return;
-      if (m.rightHp <= 0 || m.leftHp <= 0 || m.turnsTaken >= m.maxRounds * 2) {
-        if (m.rightHp === m.leftHp && m.rightHp > 0) {
-          m.maxRounds += 1;
-        } else {
-          m.phase = 'finished';
-          const playerWon = m.rightHp <= 0 || m.leftHp > m.rightHp;
-          syncSlapMatchHud();
-          if (playerWon) {
-            showSlapImpactCallout(`승리! ${m.rightHp <= 0 ? 'KO 승' : '판정 승'}`, true);
-            if (isMember && myProfile) {
-              const rewarded = grantSlapCoins(SLAP_NPC_WIN_REWARD, `뺨 때리기 챔피언 대전 승리 (${m.rightName})`);
-              void fetch('/api/rankings/slap', {
-                method: 'POST',
-                headers: { 'Content-Type': 'application/json' },
-                body: JSON.stringify({ uid: myProfile.uid, name: myProfile.name, won: true, bestHit: m.bestMyHit }),
-              });
-              showToast(
-                rewarded
-                  ? `뺨 때리기 승리! 시스템 보상 +${fmtCoins(SLAP_NPC_WIN_REWARD)} 지급 및 주간 랭킹 반영!`
-                  : '뺨 때리기 승리! 주간 랭킹에 기록이 반영되었습니다.'
-              );
-            } else {
-              showToast('연습 경기 승리! 회원 로그인 후 플레이하면 코인 보상과 랭킹이 지급됩니다.');
-            }
-            audio.playSfx(520, 1080, 0.25);
-          } else {
-            showSlapImpactCallout('패배... 다시 도전하세요!', false);
-            if (isMember && myProfile && m.bestMyHit > 0) {
-              void fetch('/api/rankings/slap', {
-                method: 'POST',
-                headers: { 'Content-Type': 'application/json' },
-                body: JSON.stringify({ uid: myProfile.uid, name: myProfile.name, won: false, bestHit: m.bestMyHit }),
-              });
-            }
-            showToast(`${m.rightName}에게 패배했습니다. (무료 티켓 경기로 코인 손실 없음)`);
-          }
-          setTmo(() => {
-            if (slapMatch && slapMatch.matchId === mId) exitSlapMatchView(false);
-          }, 2600);
-          return;
-        }
-      }
-
-      m.turnSide = attackerSide === 'left' ? 'right' : 'left';
-      m.round = Math.floor(m.turnsTaken / 2) + 1;
-      m.phase = 'aiming';
-      m.gaugeSpeed = 1.55 + Math.random() * 0.72;
-      m.gaugePhase = Math.random() * Math.PI * 2;
-      syncSlapMatchHud();
-
-      if (m.turnSide === 'right') {
-        setTmo(() => {
-          if (!slapMatch || slapMatch.matchId !== mId || slapMatch.phase !== 'aiming') return;
-          // Champion NPC aims realistically (0.48 ~ 0.91 accuracy)
-          const npcAcc = 0.46 + Math.random() * 0.46;
-          resolveLocalNpcTurn(npcAcc);
-        }, 1050);
-      }
-    }, acc >= 0.78 || isKo ? 2100 : 1550);
-  }
-
   function submitMySlapStrike() {
     if (!slapMatch || !slapMatch.isParticipant || slapMatch.phase !== 'aiming') return;
     if (slapMatch.mySide !== slapMatch.turnSide) return;
     const needle01 = 0.5 + 0.5 * Math.sin(slapMatch.gaugePhase);
     const accuracy = Math.max(0, Math.min(1, 1 - Math.abs(needle01 - 0.5) * 2));
     markUserActive();
-    if (slapMatch.mode === 'npc') {
-      resolveLocalNpcTurn(accuracy);
-    } else {
-      slapMatch.phase = 'animating';
-      syncSlapMatchHud();
-      wsSend({ type: 'slap:hit', accuracy });
-    }
+    slapMatch.phase = 'animating';
+    syncSlapMatchHud();
+    wsSend({ type: 'slap:hit', accuracy });
   }
 
   function handleServerSlapState(msg: Record<string, unknown>) {
@@ -6197,7 +6026,6 @@ export function initVillageApp(rootEl: HTMLElement, canvasMount: HTMLElement): (
     const isRight = right.playerId === mySessionId;
     const isParticipant = isLeft || isRight;
 
-    // If starting a fresh PvP match, replace any local NPC match
     if (!slapMatch || slapMatch.matchId !== mId) {
       if (isParticipant) {
         slapLobbyModal.classList.add('hidden');
@@ -6216,6 +6044,8 @@ export function initVillageApp(rootEl: HTMLElement, canvasMount: HTMLElement): (
         matchId: mId,
         isParticipant,
         mySide: isLeft ? 'left' : isRight ? 'right' : null,
+        leftPlayerId: left.playerId,
+        rightPlayerId: right.playerId,
         leftName: left.name,
         rightName: right.name,
         leftHp: left.hp,
@@ -6234,6 +6064,8 @@ export function initVillageApp(rootEl: HTMLElement, canvasMount: HTMLElement): (
         audio.playSfx(480, 740, 0.16);
       }
     } else {
+      slapMatch.leftPlayerId = left.playerId;
+      slapMatch.rightPlayerId = right.playerId;
       slapMatch.leftHp = left.hp;
       slapMatch.rightHp = right.hp;
       slapMatch.turnSide = rawM.turnSide === 'right' ? 'right' : 'left';
@@ -6242,6 +6074,7 @@ export function initVillageApp(rootEl: HTMLElement, canvasMount: HTMLElement): (
       slapMatch.phase = (rawM.phase as 'aiming' | 'animating' | 'finished') || 'aiming';
       slapMatch.gaugeSpeed = Number(rawM.gaugeSpeed) || slapMatch.gaugeSpeed;
     }
+    syncFishingSoloVisibility();
     syncSlapMatchHud();
   }
 
@@ -6280,7 +6113,7 @@ export function initVillageApp(rootEl: HTMLElement, canvasMount: HTMLElement): (
             : 'PvP 승리! 주간 랭킹에 기록이 반영되었습니다.'
         );
       } else {
-        showToast('PvP 승리! 회원 로그인 시 코인 보상과 랭킹이 지급됩니다.');
+        showToast('PvP 승리! Google 로그인 시 코인 보상과 랭킹이 지급됩니다.');
       }
       audio.playSfx(540, 1120, 0.28);
     } else if (loserId === mySessionId) {
@@ -6301,7 +6134,7 @@ export function initVillageApp(rootEl: HTMLElement, canvasMount: HTMLElement): (
       return;
     }
     if (!wsConnected) {
-      showToast('서버 연결을 확인 중입니다. 챔피언 NPC 대전을 이용해보세요.');
+      showToast('서버 연결을 확인 중입니다. 잠시 후 다시 시도해주세요.');
       return;
     }
     if (slapQueued) {
@@ -6316,7 +6149,6 @@ export function initVillageApp(rootEl: HTMLElement, canvasMount: HTMLElement): (
       showToast('실제 유저 매칭 대기열에 등록되었습니다. 다른 유저가 참가하면 바로 시작됩니다.');
     }
   });
-  addEv(byId('btn-slap-start-npc'), 'click', startNpcSlapMatch);
   bindFastTouchButton(addEv, byId('btn-slap-strike'), submitMySlapStrike);
   addEv(byId('btn-slap-exit-match'), 'click', () => {
     exitSlapMatchView(true);
@@ -6337,7 +6169,7 @@ export function initVillageApp(rootEl: HTMLElement, canvasMount: HTMLElement): (
     const inv = incomingSlapInvite;
     incomingSlapInvite = null;
     slapInviteBanner.classList.add('hidden');
-    if (slapFriendDuelUsed24h >= SLAP_FRIEND_DUEL_MAX_24H) {
+    if (!isAdminUser && slapFriendDuelUsed24h >= SLAP_FRIEND_DUEL_MAX_24H) {
       showToast(
         `친구 대전은 24시간 기준 최대 ${SLAP_FRIEND_DUEL_MAX_24H}회까지 가능합니다. (약 ${formatWaitHoursMins(slapFriendDuelNextResetMs)} 후 가능)`
       );
@@ -6380,10 +6212,12 @@ export function initVillageApp(rootEl: HTMLElement, canvasMount: HTMLElement): (
   let pendingServerArmState: Record<string, unknown> | null = null;
 
   interface LocalArmMatch {
-    mode: 'npc' | 'pvp';
+    mode: 'pvp';
     matchId: string;
     isParticipant: boolean;
     mySide: 'left' | 'right' | null;
+    leftPlayerId?: string;
+    rightPlayerId?: string;
     leftName: string;
     rightName: string;
     balance: number; // -100 (Right wins) .. +100 (Left wins)
@@ -6392,8 +6226,6 @@ export function initVillageApp(rootEl: HTMLElement, canvasMount: HTMLElement): (
     phase: 'countdown' | 'active' | 'finished';
     countdownSec: number;
     timeLeftSec: number;
-    npcTier?: ArmNpcTierSpec;
-    npcBurstCd?: number;
     lastTapAt: number;
     winnerSide?: 'left' | 'right';
   }
@@ -6407,42 +6239,6 @@ export function initVillageApp(rootEl: HTMLElement, canvasMount: HTMLElement): (
   let armFlashAlpha = 0;
   let armCalloutTm: number | null = null;
 
-  const armNpcStyles: Record<ArmNpcDifficulty, PlayerStyle> = {
-    rookie: {
-      ...DEF_STYLE,
-      gender: 'male',
-      hair: 'short',
-      hairColor: '#3b2f2f',
-      top: 'hoodie',
-      topColor: '#38bdf8',
-      bottom: 'jogger',
-      bottomColor: '#1e293b',
-      face: 'smile',
-    },
-    pro: {
-      ...DEF_STYLE,
-      gender: 'male',
-      hair: 'wolf',
-      hairColor: '#1f2937',
-      top: 'techwear',
-      topColor: '#f59e0b',
-      bottom: 'cargo',
-      bottomColor: '#18181b',
-      face: 'smirk',
-    },
-    champion: {
-      ...DEF_STYLE,
-      gender: 'male',
-      hair: 'dandy',
-      hairColor: '#111827',
-      top: 'leather',
-      topColor: '#dc2626',
-      bottom: 'slim',
-      bottomColor: '#111827',
-      face: 'sunglasses',
-    },
-  };
-
   function handleServerArmFriendLimit(msg: Record<string, unknown>) {
     armFriendDuelUsed24h = Math.max(0, Number(msg.used) || 0);
     armFriendDuelNextResetMs = Math.max(0, Number(msg.nextResetMs) || 0);
@@ -6451,6 +6247,7 @@ export function initVillageApp(rootEl: HTMLElement, canvasMount: HTMLElement): (
 
   function grantArmCoins(amount: number, label: string): boolean {
     if (!isMember || amount <= 0) return false;
+    if (isAdminUser) return true;
     const w = getActiveWallet();
     if (!w) return false;
     ensureSlapRewardDay(w);
@@ -6467,11 +6264,15 @@ export function initVillageApp(rootEl: HTMLElement, canvasMount: HTMLElement): (
   }
 
   function syncArmLobbyUI() {
-    const remFriend = Math.max(0, ARM_FRIEND_DUEL_MAX_24H - armFriendDuelUsed24h);
-    byId('arm-friend-limit-status').textContent =
-      remFriend > 0
-        ? `${armFriendDuelUsed24h} / ${ARM_FRIEND_DUEL_MAX_24H}회 사용 (남음 ${remFriend}회)`
-        : `${ARM_FRIEND_DUEL_MAX_24H} / ${ARM_FRIEND_DUEL_MAX_24H}회 완료 (${formatWaitHoursMins(armFriendDuelNextResetMs)} 후 초기화)`;
+    if (isAdminUser) {
+      byId('arm-friend-limit-status').textContent = '무제한 (관리자)';
+    } else {
+      const remFriend = Math.max(0, ARM_FRIEND_DUEL_MAX_24H - armFriendDuelUsed24h);
+      byId('arm-friend-limit-status').textContent =
+        remFriend > 0
+          ? `${armFriendDuelUsed24h} / ${ARM_FRIEND_DUEL_MAX_24H}회 사용 (남음 ${remFriend}회)`
+          : `${ARM_FRIEND_DUEL_MAX_24H} / ${ARM_FRIEND_DUEL_MAX_24H}회 완료 (${formatWaitHoursMins(armFriendDuelNextResetMs)} 후 초기화)`;
+    }
     byId('arm-queue-status').textContent = `${armQueueCount}명 대기 중`;
     armQueuePvpBtn.classList.toggle('waiting', armQueued);
     armQueuePvpBtn.textContent = armQueued
@@ -6518,7 +6319,7 @@ export function initVillageApp(rootEl: HTMLElement, canvasMount: HTMLElement): (
           showToast('현재 진행 중인 경기가 끝난 뒤 초대할 수 있습니다.');
           return;
         }
-        if (armFriendDuelUsed24h >= ARM_FRIEND_DUEL_MAX_24H) {
+        if (!isAdminUser && armFriendDuelUsed24h >= ARM_FRIEND_DUEL_MAX_24H) {
           showToast(
             `팔씨름 친구 대전은 24시간 기준 최대 ${ARM_FRIEND_DUEL_MAX_24H}회까지 가능합니다. (약 ${formatWaitHoursMins(armFriendDuelNextResetMs)} 후 가능)`
           );
@@ -6627,6 +6428,7 @@ export function initVillageApp(rootEl: HTMLElement, canvasMount: HTMLElement): (
     const wasParticipant = Boolean(armMatch?.isParticipant);
     armMatch = null;
     clearArmMatchFighters();
+    syncFishingSoloVisibility();
     armMatchHud.classList.add('hidden');
     armControlsDock.classList.add('hidden');
     armCalloutEl.classList.add('hidden');
@@ -6642,83 +6444,6 @@ export function initVillageApp(rootEl: HTMLElement, canvasMount: HTMLElement): (
     syncArmLobbyUI();
   }
 
-  function startNpcArmMatch(tierId: ArmNpcDifficulty) {
-    if (armMatch) {
-      showToast('이미 팔씨름 경기가 진행 중입니다.');
-      return;
-    }
-    const spec = ARM_NPC_TIERS.find((t) => t.id === tierId) || ARM_NPC_TIERS[0];
-    if (armQueued) {
-      armQueued = false;
-      wsSend({ type: 'arm:leave' });
-    }
-    armLobbyModal.classList.add('hidden');
-    spawnArmMatchFighters(myNick, { ...playerStyle }, spec.name, armNpcStyles[spec.id]);
-    armMatch = {
-      mode: 'npc',
-      matchId: `arm_npc_${Date.now()}`,
-      isParticipant: true,
-      mySide: 'left',
-      leftName: myNick,
-      rightName: spec.name,
-      balance: 0,
-      leftFever: 0,
-      rightFever: 0,
-      phase: 'countdown',
-      countdownSec: 2.2,
-      timeLeftSec: 35,
-      npcTier: spec,
-      npcBurstCd: spec.burstIntervalSec,
-      lastTapAt: 0,
-    };
-    player.group.visible = false;
-    byId('action-dock').classList.add('hidden');
-    controls.enabled = false;
-    showArmCallout(`READY... ${spec.title} ${spec.name}!`, false, 1800);
-    showToast(`${spec.name}와 팔씨름 대결을 시작합니다! (승리 보상 +${fmtCoins(spec.rewardCoins)})`);
-    audio.playSfx(420, 680, 0.16);
-    syncArmMatchHud();
-  }
-
-  function finishNpcArmMatch(winnerSide: 'left' | 'right', reason: 'pin' | 'timeout') {
-    if (!armMatch || armMatch.phase === 'finished') return;
-    armMatch.phase = 'finished';
-    armMatch.winnerSide = winnerSide;
-    armMatch.balance = winnerSide === 'left' ? 100 : -100;
-    const isWin = winnerSide === 'left';
-    const spec = armMatch.npcTier;
-    const reasonText = reason === 'pin' ? '완벽한 핀 승리!' : '시간 판정!';
-    armRig.triggerPowerBurst(isWin ? 1 : -1, 1.4);
-    armCamShake = 0.24;
-    armFlashAlpha = 0.55;
-    audio.playArmPinSfx();
-    audio.nudgeModeChange();
-    showArmCallout(isWin ? `${myNick} 승리! (${reasonText})` : `${armMatch.rightName} 승리!`, isWin, 2800);
-    syncArmMatchHud();
-
-    if (isWin && spec) {
-      if (isMember) {
-        const rewarded = grantArmCoins(spec.rewardCoins, `팔씨름 ${spec.title} 승리`);
-        showToast(
-          rewarded
-            ? `${spec.name} 격파! 보상 +${fmtCoins(spec.rewardCoins)} 지급!`
-            : `${spec.name} 격파! (일일 보상 10회 완료)`
-        );
-      } else {
-        showToast(`${spec.name} 격파! 회원 로그인 시 코인 보상을 받을 수 있습니다.`);
-      }
-    } else if (spec) {
-      showToast(`${spec.name}에게 패배했습니다. 파워 버스트(SHIFT)를 모아 다시 도전해보세요!`);
-    }
-
-    const finishedId = armMatch.matchId;
-    setTmo(() => {
-      if (armMatch && armMatch.matchId === finishedId) {
-        exitArmMatchView(false);
-      }
-    }, 3200);
-  }
-
   function triggerMyArmTap() {
     if (!armMatch || !armMatch.isParticipant || armMatch.phase !== 'active') return;
     const now = performance.now();
@@ -6726,24 +6451,11 @@ export function initVillageApp(rootEl: HTMLElement, canvasMount: HTMLElement): (
     armMatch.lastTapAt = now;
     audio.playSfx(240 + Math.random() * 60, 310 + Math.random() * 80, 0.045);
 
-    if (armMatch.mode === 'pvp') {
-      wsSend({ type: 'arm:tap' });
-      // Subtle immediate local prediction feel
-      const dir = armMatch.mySide === 'right' ? -1 : 1;
-      armMatch.balance = Math.max(-99, Math.min(99, armMatch.balance + dir * 2.1));
-      if (armMatch.mySide === 'right') armMatch.rightFever = Math.min(100, armMatch.rightFever + 9.5);
-      else armMatch.leftFever = Math.min(100, armMatch.leftFever + 9.5);
-      syncArmMatchHud();
-      return;
-    }
-
-    // NPC match local authority (rebalanced for tougher challenge across all tiers)
-    armMatch.balance = Math.max(-100, Math.min(100, armMatch.balance + 3.25));
-    armMatch.leftFever = Math.min(100, armMatch.leftFever + 7.5);
-    if (armMatch.balance >= 100) {
-      finishNpcArmMatch('left', 'pin');
-      return;
-    }
+    wsSend({ type: 'arm:tap' });
+    const dir = armMatch.mySide === 'right' ? -1 : 1;
+    armMatch.balance = Math.max(-99, Math.min(99, armMatch.balance + dir * 2.1));
+    if (armMatch.mySide === 'right') armMatch.rightFever = Math.min(100, armMatch.rightFever + 9.5);
+    else armMatch.leftFever = Math.min(100, armMatch.leftFever + 9.5);
     syncArmMatchHud();
   }
 
@@ -6751,25 +6463,7 @@ export function initVillageApp(rootEl: HTMLElement, canvasMount: HTMLElement): (
     if (!armMatch || !armMatch.isParticipant || armMatch.phase !== 'active') return;
     const myFever = armMatch.mySide === 'right' ? armMatch.rightFever : armMatch.leftFever;
     if (myFever < 100) return;
-
-    if (armMatch.mode === 'pvp') {
-      wsSend({ type: 'arm:burst' });
-      return;
-    }
-
-    // NPC match power burst
-    armMatch.leftFever = 0;
-    armMatch.balance = Math.max(-100, Math.min(100, armMatch.balance + 16.5));
-    armRig.triggerPowerBurst(1, 1.35);
-    armCamShake = 0.22;
-    armFlashAlpha = 0.45;
-    audio.playArmBurstSfx();
-    showArmCallout('POWER BURST!! 강력한 한 방!', true, 1200);
-    if (armMatch.balance >= 100) {
-      finishNpcArmMatch('left', 'pin');
-      return;
-    }
-    syncArmMatchHud();
+    wsSend({ type: 'arm:burst' });
   }
 
   function handleServerArmState(msg: Record<string, unknown>) {
@@ -6816,6 +6510,8 @@ export function initVillageApp(rootEl: HTMLElement, canvasMount: HTMLElement): (
         matchId: mId,
         isParticipant,
         mySide: isLeft ? 'left' : isRight ? 'right' : null,
+        leftPlayerId: left.playerId,
+        rightPlayerId: right.playerId,
         leftName: left.name,
         rightName: right.name,
         balance: Number(rawM.balance) || 0,
@@ -6827,6 +6523,8 @@ export function initVillageApp(rootEl: HTMLElement, canvasMount: HTMLElement): (
         lastTapAt: 0,
       };
     } else {
+      armMatch.leftPlayerId = left.playerId;
+      armMatch.rightPlayerId = right.playerId;
       armMatch.balance = Number(rawM.balance) ?? armMatch.balance;
       armMatch.leftFever = Number(left.fever) ?? armMatch.leftFever;
       armMatch.rightFever = Number(right.fever) ?? armMatch.rightFever;
@@ -6840,6 +6538,7 @@ export function initVillageApp(rootEl: HTMLElement, canvasMount: HTMLElement): (
       audio.playSfx(580, 920, 0.18);
       audio.nudgeModeChange();
     }
+    syncFishingSoloVisibility();
     syncArmMatchHud();
   }
 
@@ -6974,7 +6673,7 @@ export function initVillageApp(rootEl: HTMLElement, canvasMount: HTMLElement): (
       return;
     }
     if (!wsConnected) {
-      showToast('서버 연결을 확인 중입니다. NPC 대전을 먼저 이용해보세요.');
+      showToast('서버 연결을 확인 중입니다. 잠시 후 다시 시도해주세요.');
       return;
     }
     if (armQueued) {
@@ -6989,9 +6688,6 @@ export function initVillageApp(rootEl: HTMLElement, canvasMount: HTMLElement): (
       showToast('실제 유저 팔씨름 대기열에 등록되었습니다. 상대가 참가하면 바로 시작됩니다.');
     }
   });
-  addEv(byId('btn-arm-npc-rookie'), 'click', () => startNpcArmMatch('rookie'));
-  addEv(byId('btn-arm-npc-pro'), 'click', () => startNpcArmMatch('pro'));
-  addEv(byId('btn-arm-npc-champion'), 'click', () => startNpcArmMatch('champion'));
   bindFastTouchButton(addEv, byId('btn-arm-tap'), triggerMyArmTap);
   bindFastTouchButton(addEv, armBurstBtn, triggerMyArmBurst);
   addEv(byId('btn-arm-exit-match'), 'click', () => {
@@ -7013,7 +6709,7 @@ export function initVillageApp(rootEl: HTMLElement, canvasMount: HTMLElement): (
     const inv = incomingArmInvite;
     incomingArmInvite = null;
     armInviteBanner.classList.add('hidden');
-    if (armFriendDuelUsed24h >= ARM_FRIEND_DUEL_MAX_24H) {
+    if (!isAdminUser && armFriendDuelUsed24h >= ARM_FRIEND_DUEL_MAX_24H) {
       showToast(
         `팔씨름 친구 대전은 24시간 기준 최대 ${ARM_FRIEND_DUEL_MAX_24H}회까지 가능합니다. (약 ${formatWaitHoursMins(armFriendDuelNextResetMs)} 후 가능)`
       );
@@ -7274,21 +6970,18 @@ export function initVillageApp(rootEl: HTMLElement, canvasMount: HTMLElement): (
     mouseNdc.y = -(e.clientY / window.innerHeight) * 2 + 1;
     raycaster.setFromCamera(mouseNdc, camera);
 
-    const npcList =
-      currentWorld === 'plaza' ? plazaNpcs : currentWorld === 'club1' ? club1Npcs : currentWorld === 'club2' ? club2Npcs : [];
     const remoteAvList: AvatarInstance[] = [];
     for (const rp of remotePlayers.values()) {
       if (rp.world === currentWorld && rp.av.group.visible) remoteAvList.push(rp.av);
     }
-    const clickableAvs = [...npcList.filter((n) => n.group.visible), ...remoteAvList];
-    const hitNpc = raycaster.intersectObjects(
-      clickableAvs.map((n) => n.group),
+    const hitRemote = raycaster.intersectObjects(
+      remoteAvList.map((n) => n.group),
       true
     );
-    if (hitNpc.length > 0) {
-      let o: THREE.Object3D | null = hitNpc[0].object;
-      while (o && !clickableAvs.find((n) => n.group === o)) o = o.parent;
-      const found = clickableAvs.find((n) => n.group === o);
+    if (hitRemote.length > 0) {
+      let o: THREE.Object3D | null = hitRemote[0].object;
+      while (o && !remoteAvList.find((n) => n.group === o)) o = o.parent;
+      const found = remoteAvList.find((n) => n.group === o);
       if (found?.profile) {
         openUserProfile(found.profile);
         return;
@@ -7309,7 +7002,12 @@ export function initVillageApp(rootEl: HTMLElement, canvasMount: HTMLElement): (
               : slapWalkables;
     const hits = raycaster.intersectObjects(walkables, false);
     if (hits.length > 0) {
-      curSeat = null;
+      if (curSeat) {
+        const wasVip = Boolean(curSeat.isVip);
+        curSeat = null;
+        if (wasVip) standUpFromVipTable(true);
+        else standUpFromPlazaBench(true);
+      }
       moveTarget = hits[0].point.clone();
       targetRing.position.set(moveTarget.x, moveTarget.y + 0.08, moveTarget.z);
       targetRing.visible = true;
@@ -7370,6 +7068,7 @@ export function initVillageApp(rootEl: HTMLElement, canvasMount: HTMLElement): (
         const wasVip = Boolean(curSeat.isVip);
         curSeat = null;
         if (wasVip) standUpFromVipTable(true);
+        else standUpFromPlazaBench(true);
         const safe = resolveHorizontalCollisions(
           player.group.position.x,
           player.group.position.z,
@@ -7404,7 +7103,7 @@ export function initVillageApp(rootEl: HTMLElement, canvasMount: HTMLElement): (
     onOpenAuthOrProfile: () => authBtn.click(),
     onCopyUid: () => myUidBadge.click(),
     onOpenLogin: () => openLoginModal(),
-    onOpenSignup: () => openSignupModal(false),
+    onOpenSignup: () => openLoginModal(),
     onOpenCoinWallet: () => coinWalletBtn.click(),
     onOpenShop: () => openShopRoom(),
     onOpenGarage: () => openGarageRoom(),
@@ -7513,9 +7212,9 @@ export function initVillageApp(rootEl: HTMLElement, canvasMount: HTMLElement): (
     // 1. Vehicle owner accepting an incoming passenger request
     if (incomingRideReq && Date.now() < incomingRideReq.expiresAt) {
       const req = incomingRideReq;
-      incomingRideReq = null;
+      hideRideRequestBanner();
       wsSend({ type: 'ride:accept', vehicleId: req.vehicleId, requesterId: req.requesterId });
-      showToast(`${req.requesterName}님의 차량 동승을 승낙했습니다!`);
+      showToast(`${req.requesterName}님의 차량 탑승을 수락했습니다!`);
       audio.playSfx(600, 940, 0.14);
       return;
     }
@@ -7530,30 +7229,11 @@ export function initVillageApp(rootEl: HTMLElement, canvasMount: HTMLElement): (
       return;
     }
 
-    // 3. Requester near another person's 2-seater vehicle asking permission
+    // 3. Requester near another person's vehicle asking explicit owner permission
     if (!ridingVeh && !passengerVeh && currentWorld === 'plaza' && nearbyOtherVeh) {
       const targetVeh = nearbyOtherVeh;
-      if (targetVeh.isNpcDemo) {
-        if (pendingDemoRide) return;
-        pendingDemoRide = true;
-        showToast(`${targetVeh.ownerName}님에게 차량 탑승 허락을 구했습니다...`);
-        audio.playSfx(480, 680, 0.1);
-        setTmo(() => {
-          pendingDemoRide = false;
-          if (disposed || currentWorld !== 'plaza' || ridingVeh || passengerVeh) return;
-          approvedVehicleIds.add(targetVeh.id);
-          ridingVeh = targetVeh;
-          curSeat = null;
-          moveTarget = null;
-          targetRing.visible = false;
-          showToast(`${targetVeh.ownerName}님이 차량 탑승을 허락했습니다! 직접 운전할 수 있습니다 (E 키로 하차)`);
-          audio.playSfx(620, 960, 0.14);
-        }, 700);
-        return;
-      }
-
       wsSend({ type: 'ride:request', vehicleId: targetVeh.id });
-      showToast(`${targetVeh.ownerName}님에게 차량 탑승 허락을 구했습니다! 주인이 G 키로 승낙하면 바로 탑승됩니다.`);
+      showToast(`${targetVeh.ownerName}님에게 차량 탑승 허락을 요청했습니다! 주인이 수락해야 탑승할 수 있습니다.`);
       audio.playSfx(520, 780, 0.12);
       return;
     }
@@ -7673,6 +7353,9 @@ export function initVillageApp(rootEl: HTMLElement, canvasMount: HTMLElement): (
   function getFishingQuotaInfo() {
     const st = getFishingState();
     const used = st.catchTimestamps.length;
+    if (isAdminUser) {
+      return { st, used, remaining: 9999, nextResetMs: 0 };
+    }
     const remaining = Math.max(0, FISH_DAILY_CATCH_LIMIT - used);
     let nextResetMs = 0;
     if (used >= FISH_DAILY_CATCH_LIMIT && st.catchTimestamps.length > 0) {
@@ -7708,7 +7391,9 @@ export function initVillageApp(rootEl: HTMLElement, canvasMount: HTMLElement): (
 
   function syncFishingHudUI() {
     const { st, used, remaining, nextResetMs } = getFishingQuotaInfo();
-    fishQuotaTextEl.textContent = `24시간 포획 ${used} / ${FISH_DAILY_CATCH_LIMIT}마리`;
+    fishQuotaTextEl.textContent = isAdminUser
+      ? '관리자 무제한 포획'
+      : `24시간 포획 ${used} / ${FISH_DAILY_CATCH_LIMIT}마리`;
     fishBasketCountHudEl.textContent = `어망 ${st.basket.length}마리`;
 
     const inBattle = fishPhase === 'reeling';
@@ -7879,9 +7564,11 @@ export function initVillageApp(rootEl: HTMLElement, canvasMount: HTMLElement): (
     fishResultCooldown = 0;
     fishCalloutEl.classList.add('hidden');
     curSeat = null;
+    standUpFromPlazaBench(true);
     moveTarget = null;
     targetRing.visible = false;
     closeHudMenu();
+    syncFishingSoloVisibility();
 
     player.group.position.set(FISH_STAND_POS.x, FISH_STAND_POS.y, FISH_STAND_POS.z);
     player.group.rotation.set(0, 0, 0);
@@ -7919,6 +7606,7 @@ export function initVillageApp(rootEl: HTMLElement, canvasMount: HTMLElement): (
     fishPhase = 'idle';
     fishActiveSpecies = null;
     fishingRig.setActive(false);
+    syncFishingSoloVisibility();
     fishingHudEl.classList.add('hidden');
     fishCalloutEl.classList.add('hidden');
     byId('hud-top').classList.remove('hidden');
@@ -8011,11 +7699,11 @@ export function initVillageApp(rootEl: HTMLElement, canvasMount: HTMLElement): (
     const { st, used, remaining, nextResetMs } = getFishingQuotaInfo();
     const totalCoins = st.basket.reduce((acc, rec) => acc + (getFishSpecies(rec.speciesId)?.price || 0), 0);
 
-    fishExQuotaEl.textContent = `${used} / ${FISH_DAILY_CATCH_LIMIT}마리`;
+    fishExQuotaEl.textContent = isAdminUser ? '관리자 무제한' : `${used} / ${FISH_DAILY_CATCH_LIMIT}마리`;
     fishExBasketCountEl.textContent = `${st.basket.length}마리`;
     fishExTotalCoinsEl.textContent = fmtCoins(totalCoins);
 
-    if (remaining <= 0) {
+    if (!isAdminUser && remaining <= 0) {
       fishExResetNoteEl.textContent = `24시간 포획 한도(10마리)에 도달했습니다. ${formatWaitHoursMins(nextResetMs)} 후 다시 낚을 수 있어요.`;
       fishExResetNoteEl.classList.remove('hidden');
     } else {
@@ -8094,8 +7782,8 @@ export function initVillageApp(rootEl: HTMLElement, canvasMount: HTMLElement): (
   function sellFishRecords(uids: string[]) {
     if (!uids.length) return;
     if (!isMember) {
-      showToast('비회원은 코인을 수령할 수 없습니다. 회원가입 후 어망의 물고기를 코인으로 교환해보세요!');
-      openSignupModal(false);
+      showToast('비회원은 코인을 수령할 수 없습니다. Google 로그인 후 어망의 물고기를 코인으로 교환해보세요!');
+      openLoginModal();
       return;
     }
     const w = getActiveWallet();
@@ -8192,18 +7880,25 @@ export function initVillageApp(rootEl: HTMLElement, canvasMount: HTMLElement): (
       switchWorld('plaza');
     } else if (activeInteract.type === 'bench' && activeInteract.bench) {
       if (curSeat) {
-        const standX = curSeat.pos.x + (curSeat.look.x - curSeat.pos.x) * 0.12;
-        const standZ = curSeat.pos.z + (curSeat.look.z - curSeat.pos.z) * 0.12;
+        const standX = curSeat.pos.x + (curSeat.look.x - curSeat.pos.x) * 0.18;
+        const standZ = curSeat.pos.z + (curSeat.look.z - curSeat.pos.z) * 0.18;
         curSeat = null;
+        standUpFromPlazaBench(true);
         const safe = resolveHorizontalCollisions(standX, standZ, player.group.position.y, 0.62);
         player.group.position.set(safe.x, player.group.position.y, safe.z);
       } else {
-        curSeat = {
-          pos: activeInteract.bench.seatPos,
-          look: activeInteract.bench.lookTarget,
-          label: activeInteract.bench.name,
-          tag: `bench:${activeInteract.bench.name}`,
-        };
+        const bench = activeInteract.bench;
+        const occ = remoteBenches.get(bench.id);
+        const seatCnt = occ ? occ.seats.length : 0;
+        if (seatCnt >= 2 && !occ?.seats.some((s) => s.playerId === mySessionId)) {
+          showToast(`${bench.name}는 최대 2명 만석입니다!`);
+          return;
+        }
+        if (wsConnected) {
+          wsSend({ type: 'bench:sit', benchId: bench.id });
+        } else {
+          sitAtPlazaBenchSeat(bench, 0);
+        }
       }
       moveTarget = null;
       targetRing.visible = false;
@@ -8211,7 +7906,7 @@ export function initVillageApp(rootEl: HTMLElement, canvasMount: HTMLElement): (
       if (passengerVeh) {
         const veh = passengerVeh;
         passengerVeh = null;
-        if (!veh.isNpcDemo) wsSend({ type: 'ride:leave', vehicleId: veh.id });
+        wsSend({ type: 'ride:leave', vehicleId: veh.id });
         const exitOff = new THREE.Vector3(2.2, 0, 0).applyAxisAngle(upAxis, veh.group.rotation.y);
         const safe = resolveHorizontalCollisions(veh.group.position.x + exitOff.x, veh.group.position.z + exitOff.z, 0, 0.62);
         player.group.position.set(safe.x, 0, safe.z);
@@ -8219,19 +7914,17 @@ export function initVillageApp(rootEl: HTMLElement, canvasMount: HTMLElement): (
       } else if (ridingVeh) {
         const veh = ridingVeh;
         ridingVeh = null;
-        if (!veh.isNpcDemo) {
-          wsSend({
-            type: 'vehicle:update',
-            id: veh.id,
-            x: veh.group.position.x,
-            z: veh.group.position.z,
-            ry: veh.group.rotation.y,
-            driving: false,
-          });
-          if (veh.ownerId === mySessionId && veh.passengerId) {
-            wsSend({ type: 'ride:leave', vehicleId: veh.id });
-            veh.passengerId = null;
-          }
+        wsSend({
+          type: 'vehicle:update',
+          id: veh.id,
+          x: veh.group.position.x,
+          z: veh.group.position.z,
+          ry: veh.group.rotation.y,
+          driving: false,
+        });
+        if (veh.ownerId === mySessionId && veh.passengerId) {
+          wsSend({ type: 'ride:leave', vehicleId: veh.id });
+          veh.passengerId = null;
         }
         const exitOff = new THREE.Vector3(-2.3, 0, 0).applyAxisAngle(upAxis, veh.group.rotation.y);
         const safe = resolveHorizontalCollisions(veh.group.position.x + exitOff.x, veh.group.position.z + exitOff.z, 0, 0.62);
@@ -8241,10 +7934,11 @@ export function initVillageApp(rootEl: HTMLElement, canvasMount: HTMLElement): (
         const veh = activeInteract.veh;
         const canBoard = veh.ownerId === mySessionId || approvedVehicleIds.has(veh.id);
         if (!canBoard) {
-          showToast('타인의 차량은 주인에게 G 키로 허락을 받은 후 탑승할 수 있습니다!');
+          showToast('타인의 이동수단은 주인에게 G 키로 허락을 받은 후 탑승할 수 있습니다!');
           return;
         }
         curSeat = null;
+        standUpFromPlazaBench(true);
         moveTarget = null;
         targetRing.visible = false;
         if (veh.ownerId !== mySessionId && veh.group.userData.driving) {
@@ -8252,16 +7946,14 @@ export function initVillageApp(rootEl: HTMLElement, canvasMount: HTMLElement): (
           showToast(`${veh.ownerName}님 차량 조수석에 탑승했습니다! (E 키로 하차)`);
         } else {
           ridingVeh = veh;
-          if (!veh.isNpcDemo) {
-            wsSend({
-              type: 'vehicle:update',
-              id: veh.id,
-              x: veh.group.position.x,
-              z: veh.group.position.z,
-              ry: veh.group.rotation.y,
-              driving: veh.ownerId === mySessionId,
-            });
-          }
+          wsSend({
+            type: 'vehicle:update',
+            id: veh.id,
+            x: veh.group.position.x,
+            z: veh.group.position.z,
+            ry: veh.group.rotation.y,
+            driving: true,
+          });
           showToast(
             veh.ownerId === mySessionId
               ? `내 차량 ${ridingVeh.name} 탑승 완료!`
@@ -8339,6 +8031,7 @@ export function initVillageApp(rootEl: HTMLElement, canvasMount: HTMLElement): (
         const wasVip = Boolean(curSeat.isVip);
         curSeat = null;
         if (wasVip) standUpFromVipTable(true);
+        else standUpFromPlazaBench(true);
         const safe = resolveHorizontalCollisions(player.group.position.x, player.group.position.z, player.group.position.y, 0.62);
         player.group.position.x = safe.x;
         player.group.position.z = safe.z;
@@ -8401,25 +8094,8 @@ export function initVillageApp(rootEl: HTMLElement, canvasMount: HTMLElement): (
       if (nearbyProfileNpc) {
         openUserProfile(nearbyProfileNpc);
       } else {
-        const list = (
-          currentWorld === 'plaza'
-            ? plazaNpcs
-            : currentWorld === 'club1'
-              ? club1Npcs
-              : currentWorld === 'club2'
-                ? club2Npcs
-                : []
-        ).filter((n) => n.group.visible && n.profile && !blockedUsers.includes(n.profile.name));
         let near: UserProfile | null = null;
         let md = 3.6;
-        list.forEach((n) => {
-          if (Math.abs(n.group.position.y - player.group.position.y) >= 2.2) return;
-          const d = n.group.position.distanceTo(player.group.position);
-          if (d < md && n.profile) {
-            md = d;
-            near = n.profile;
-          }
-        });
         for (const rp of remotePlayers.values()) {
           if (rp.world !== currentWorld || !rp.av.group.visible || blockedUsers.includes(rp.name)) continue;
           if (Math.abs(rp.av.group.position.y - player.group.position.y) >= 2.2) continue;
@@ -8452,6 +8128,7 @@ export function initVillageApp(rootEl: HTMLElement, canvasMount: HTMLElement): (
       closeHudMenu();
       [
         loginModal,
+        adminLoginModal,
         signupModal,
         dmListModal,
         friendsModal,
@@ -8555,6 +8232,7 @@ export function initVillageApp(rootEl: HTMLElement, canvasMount: HTMLElement): (
     if (isFishingMode) exitFishingMode(false);
     [
       loginModal,
+      adminLoginModal,
       signupModal,
       dmListModal,
       friendsModal,
@@ -8704,7 +8382,7 @@ export function initVillageApp(rootEl: HTMLElement, canvasMount: HTMLElement): (
     const totalCurrent = VILLAGE_LIST.reduce((acc, v) => acc + (villageCounts[v.id]?.current || 0), 0);
     const totalMax = VILLAGE_LIST.reduce((acc, v) => acc + (villageCounts[v.id]?.max || MAX_REAL_PLAYERS), 0);
     if (totalCurrent >= totalMax && !wsConnected) {
-      showToast(`모든 빌리지 최대 접속 인원(${totalMax}명, NPC 제외)이 가득 찼습니다.`);
+      showToast(`모든 빌리지 최대 접속 인원(${totalMax}명)이 가득 찼습니다.`);
       return;
     }
     wsEverEntered = true;
@@ -8724,7 +8402,7 @@ export function initVillageApp(rootEl: HTMLElement, canvasMount: HTMLElement): (
 
   addEv(byId('btn-entry-guest'), 'click', () => {
     enterWorldFromOverlay();
-    showToast('비회원 접속으로 입장했습니다! 회원가입 시 1:1 대화와 친구 기능이 열립니다.');
+    showToast('비회원 접속으로 입장했습니다! Google 계정 로그인 시 스타일·코인·친구·1:1 대화가 실시간 저장됩니다.');
   });
 
   addEv(byId('btn-entry-member-resume'), 'click', () => {
@@ -8733,6 +8411,14 @@ export function initVillageApp(rootEl: HTMLElement, canvasMount: HTMLElement): (
   });
 
   addEv(byId('btn-entry-switch-account'), 'click', async () => {
+    if (isAdminUser && adminBearerToken) {
+      void fetch('/api/admin/logout', {
+        method: 'POST',
+        headers: { Authorization: `Bearer ${adminBearerToken}` },
+      }).catch(() => {});
+    }
+    isAdminUser = false;
+    adminBearerToken = '';
     if (firebaseUserUid) {
       await flushCloudAccountSync();
       try {
@@ -8746,7 +8432,7 @@ export function initVillageApp(rootEl: HTMLElement, canvasMount: HTMLElement): (
     isMember = false;
     myNick = genNick();
     syncAuthUI();
-    showToast('다른 회원 계정으로 로그인하거나 비회원으로 입장할 수 있습니다.');
+    showToast('다른 Google 계정으로 로그인하거나 비회원으로 입장할 수 있습니다.');
   });
 
   // Firebase Google Auth & Cloud Account Hydration
@@ -8785,17 +8471,18 @@ export function initVillageApp(rootEl: HTMLElement, canvasMount: HTMLElement): (
   function applyHydratedCloudAccount(
     snap: CloudAccountSnapshot,
     publicProfileExists: boolean,
-    friendDocIds: string[],
-    phoneMasked?: string
+    friendDocIds: string[]
   ) {
     cloudHydrating = true;
     try {
       const prevPhotos = myProfile?.uid === snap.profile.uid ? myProfile.photos : undefined;
+      const hydratedPhotos = Array.isArray(snap.profile.photos)
+        ? snap.profile.photos.filter(isSafeImageDataUrl).slice(0, 3)
+        : prevPhotos;
       myProfile = {
         ...snap.profile,
         phoneHash: firebaseUserUid || snap.profile.phoneHash,
-        phoneMasked: phoneMasked || myProfile?.phoneMasked,
-        photos: prevPhotos,
+        photos: hydratedPhotos,
       };
       isMember = true;
       playerStyle = { ...DEF_STYLE, ...snap.style };
@@ -8834,8 +8521,31 @@ export function initVillageApp(rootEl: HTMLElement, canvasMount: HTMLElement): (
       cloudHydrating = false;
     }
 
+    buildAppearance(player, playerStyle, fpSleeveMat, maxAniso);
     syncAuthUI();
     if (friendsUiReady) renderFriendsList();
+  }
+
+  async function tryActivateGoogleAdminSession(): Promise<boolean> {
+    try {
+      const idToken = await getCurrentUserIdToken();
+      if (!idToken) return false;
+      const resp = await fetch('/api/admin/google-session', {
+        method: 'POST',
+        headers: {
+          'Content-Type': 'application/json',
+          Authorization: `Bearer ${idToken}`,
+        },
+      });
+      const data = (await resp.json().catch(() => null)) as { ok?: boolean; isAdmin?: boolean; token?: string } | null;
+      if (resp.ok && data?.ok && data.isAdmin && data.token) {
+        activateAdminMode(data.token, false);
+        return true;
+      }
+    } catch {
+      /* ignore non-admin or transient error */
+    }
+    return false;
   }
 
   const unsubFirebaseAuth = subscribeAuth((fbUser) => {
@@ -8849,34 +8559,19 @@ export function initVillageApp(rootEl: HTMLElement, canvasMount: HTMLElement): (
       syncEntryUI();
       return;
     }
-    const isVerified = Boolean(fbUser.emailVerified || fbUser.phoneNumber);
-    if (!isVerified) {
-      showToast('본인인증이 완료된 Google 또는 휴대폰 계정으로 로그인해주세요.');
-      return;
-    }
-    if (phoneSignupPendingForm) {
-      firebaseUserUid = fbUser.uid;
-      firebaseUserEmail = fbUser.email || '';
-      return;
-    }
 
     const uid = fbUser.uid;
     firebaseUserUid = uid;
     firebaseUserEmail = fbUser.email || '';
-    const phoneMasked = fbUser.phoneNumber ? maskKoreanPhone(fbUser.phoneNumber) : undefined;
 
     void (async () => {
       try {
         const loaded = await loadCloudAccount(uid);
-        if (disposed || firebaseUserUid !== uid || phoneSignupPendingForm) return;
+        if (disposed || firebaseUserUid !== uid) return;
 
         if (loaded.exists && loaded.snapshot) {
-          applyHydratedCloudAccount(
-            loaded.snapshot,
-            loaded.publicProfileExists,
-            loaded.friendDocIds,
-            phoneMasked
-          );
+          applyHydratedCloudAccount(loaded.snapshot, loaded.publicProfileExists, loaded.friendDocIds);
+          const gotAdmin = await tryActivateGoogleAdminSession();
 
           if (pendingEnterAfterGoogle) {
             pendingEnterAfterGoogle = false;
@@ -8884,36 +8579,32 @@ export function initVillageApp(rootEl: HTMLElement, canvasMount: HTMLElement): (
             if (!byId('entry-overlay').classList.contains('hidden')) {
               enterWorldFromOverlay();
             }
-            if (myProfile) {
-              showToast(`${myProfile.name} (${myProfile.uid})님, 클라우드 계정으로 로그인되었습니다!`);
+            if (gotAdmin) {
+              showToast('관리자 Google 계정으로 로그인되었습니다! (코인 · 게임 · 아이템 무제한)');
+            } else if (myProfile) {
+              showToast(`${myProfile.name} (${myProfile.uid})님, Google 계정으로 로그인되었습니다!`);
             }
             audio.playSfx(620, 980, 0.16);
           }
-        } else if (fbUser.phoneNumber) {
-          // Brand-new Phone Auth user without Firestore profile yet: prompt profile signup form
-          openSignupModal(false, {
-            uid,
-            masked: phoneMasked || '본인인증 완료',
-          });
         } else {
           const rawDisplay = (fbUser.displayName || '').trim().slice(0, 18);
           const safeNick =
-            rawDisplay && !hasBadWord(rawDisplay) ? rawDisplay : genNick();
-          const initialProfile: UserProfile =
-            myProfile && myProfile.uid && myProfile.name
-              ? { ...myProfile }
-              : {
-                  uid: genUid(),
-                  name: safeNick,
-                  age: 25,
-                  gender: '남성',
-                  mbti: 'ENFP',
-                  ideal: '대화 잘 통하는 분',
-                  interest: '음악 · 라운지',
-                  status: '',
-                  address: '',
-                  oneLiner: '',
-                };
+            rawDisplay && !hasBadWord(rawDisplay) && !isReservedAdminNickname(rawDisplay, false)
+              ? rawDisplay
+              : genNick();
+          const initialProfile: UserProfile = {
+            uid: genUid(),
+            name: safeNick,
+            age: 25,
+            gender: '남성',
+            mbti: 'ENFP',
+            ideal: '대화 잘 통하는 분',
+            interest: '음악 · 라운지',
+            status: '',
+            address: '',
+            oneLiner: '',
+            photos: [],
+          };
 
           myProfile = initialProfile;
           isMember = true;
@@ -8935,7 +8626,7 @@ export function initVillageApp(rootEl: HTMLElement, canvasMount: HTMLElement): (
               uid,
               SIGNUP_BONUS_COINS,
               wallet.balance,
-              'Google 클라우드 계정 생성 웰컴 보너스',
+              'Google 계정 생성 웰컴 보너스',
               'bonus'
             ).catch(() => {});
             if (friendsList.length > 0) {
@@ -8943,6 +8634,8 @@ export function initVillageApp(rootEl: HTMLElement, canvasMount: HTMLElement): (
             }
           }
 
+          const gotAdmin = await tryActivateGoogleAdminSession();
+          buildAppearance(player, playerStyle, fpSleeveMat, maxAniso);
           syncAuthUI();
           if (friendsUiReady) renderFriendsList();
 
@@ -8952,9 +8645,11 @@ export function initVillageApp(rootEl: HTMLElement, canvasMount: HTMLElement): (
             if (!byId('entry-overlay').classList.contains('hidden')) {
               enterWorldFromOverlay();
             }
-            showToast(
-              `${initialProfile.name}님 환영합니다! 클라우드 계정 생성 + ${fmtCoins(SIGNUP_BONUS_COINS)} 지급!`
-            );
+            if (gotAdmin) {
+              showToast('관리자 Google 계정으로 로그인되었습니다! (코인 · 게임 · 아이템 무제한)');
+            } else {
+              showToast(`${initialProfile.name}님 환영합니다! 가입 보너스 ${fmtCoins(SIGNUP_BONUS_COINS)} 지급!`);
+            }
             audio.playSfx(620, 980, 0.16);
           }
         }
@@ -8967,89 +8662,9 @@ export function initVillageApp(rootEl: HTMLElement, canvasMount: HTMLElement): (
   });
   cleanups.push(unsubFirebaseAuth);
 
-  const entryLoginBox = byId('entry-login-box');
-  const loginPhoneInput = byId<HTMLInputElement>('login-phone');
-  const loginOtpArea = byId('login-otp-area');
-  const loginOtpPreview = byId('login-otp-preview');
-  const loginOtpInput = byId<HTMLInputElement>('login-otp');
-  const loginSendBtn = byId<HTMLButtonElement>('btn-login-send-otp');
-  const loginVerifyBtn = byId<HTMLButtonElement>('btn-login-verify');
-
-  addEv(loginPhoneInput, 'input', () => {
-    loginPhoneInput.value = formatPhoneDisplay(loginPhoneInput.value);
-  });
-
-  addEv(byId('btn-entry-member-login'), 'click', () => {
-    const isNowHidden = entryLoginBox.classList.toggle('hidden');
-    if (!isNowHidden) loginPhoneInput.focus();
-  });
-
-  addEv(byId('btn-entry-member-signup'), 'click', () => {
-    pendingEnterAfterSignup = true;
-    openSignupModal(false);
-  });
-
-  addEv(loginSendBtn, 'click', async () => {
-    const digits = normalizePhoneDigits(loginPhoneInput.value);
-    if (!/^01[016789]\d{7,8}$/.test(digits)) {
-      setStatusBox('login-phone-status', '올바른 휴대폰 번호(예: 010-1234-5678)를 입력해주세요.', 'err');
-      return;
-    }
-    loginSendBtn.disabled = true;
-    loginOtpPreview.classList.add('hidden');
-    setStatusBox('login-phone-status', 'SMS 인증번호를 발송하는 중입니다...', 'info');
-    try {
-      await sendFirebasePhoneOtp(digits);
-      loginOtpArea.classList.remove('hidden');
-      setStatusBox('login-phone-status', '휴대폰 문자로 받은 6자리 인증번호를 입력하고 로그인을 눌러주세요.', 'info');
-      loginOtpInput.value = '';
-      loginOtpInput.focus();
-    } catch (err) {
-      setStatusBox('login-phone-status', formatPhoneAuthError(err), 'err');
-    } finally {
-      loginSendBtn.disabled = false;
-    }
-  });
-
-  addEv(loginVerifyBtn, 'click', async () => {
-    const digits = normalizePhoneDigits(loginPhoneInput.value);
-    const code = loginOtpInput.value.trim();
-    if (!/^\d{6}$/.test(code)) {
-      setStatusBox('login-phone-status', '6자리 숫자 인증번호를 입력해주세요.', 'err');
-      return;
-    }
-    loginVerifyBtn.disabled = true;
-    phoneSignupPendingForm = true;
-    try {
-      const fbUser = await verifyFirebasePhoneOtp(code);
-      firebaseUserUid = fbUser.uid;
-      firebaseUserEmail = fbUser.email || '';
-
-      const loaded = await loadCloudAccount(fbUser.uid);
-      if (loaded.exists && loaded.snapshot) {
-        phoneSignupPendingForm = false;
-        applyHydratedCloudAccount(
-          loaded.snapshot,
-          loaded.publicProfileExists,
-          loaded.friendDocIds,
-          maskKoreanPhone(fbUser.phoneNumber || digits)
-        );
-        enterWorldFromOverlay();
-        if (myProfile) showToast(`${myProfile.name} (${myProfile.uid})님 클라우드 회원 접속 완료!`);
-        audio.playSfx(620, 980, 0.16);
-      } else {
-        pendingEnterAfterSignup = true;
-        openSignupModal(false, {
-          uid: fbUser.uid,
-          masked: maskKoreanPhone(fbUser.phoneNumber || digits),
-        });
-        showToast('처음 가입하는 번호입니다! 닉네임과 프로필을 입력해 가입을 완료해주세요.');
-      }
-    } catch (err) {
-      phoneSignupPendingForm = false;
-      setStatusBox('login-phone-status', formatPhoneAuthError(err), 'err');
-    } finally {
-      loginVerifyBtn.disabled = false;
+  addEv(window, 'pagehide', () => {
+    if (firebaseUserUid && isMember && myProfile) {
+      void flushCloudAccountSync();
     }
   });
   addEv(soundBtn, 'click', () => {
@@ -9144,8 +8759,6 @@ export function initVillageApp(rootEl: HTMLElement, canvasMount: HTMLElement): (
               : world === 'arm'
                 ? armColliders
                 : [];
-    const npcList = world === 'plaza' ? plazaNpcs : world === 'club1' ? club1Npcs : world === 'club2' ? club2Npcs : [];
-
     for (let pass = 0; pass < 2; pass++) {
       // 1. Static environment (buildings, benches, trees, lamps, fountain, clock tower, stages, tables/sofas)
       for (let i = 0; i < staticList.length; i++) {
@@ -9166,21 +8779,7 @@ export function initVillageApp(rootEl: HTMLElement, canvasMount: HTMLElement): (
         }
       }
 
-      // 2. Solid NPCs
-      for (let i = 0; i < npcList.length; i++) {
-        const n = npcList[i];
-        if (!n.group.visible) continue;
-        if (Math.abs(n.group.position.y - y) > 2.0) continue;
-        const nx = n.group.position.x;
-        const nz = n.group.position.z;
-        const sumR = 0.62 + radius;
-        if (Math.abs(rx - nx) > sumR || Math.abs(rz - nz) > sumR) continue;
-        const out = pushOutCircle(nx, nz, 0.62, rx, rz, radius);
-        rx = out[0];
-        rz = out[1];
-      }
-
-      // 3. Solid Remote Real Players
+      // 2. Solid Remote Real Players
       for (const rp of remotePlayers.values()) {
         if (rp.world !== world || !rp.av.group.visible) continue;
         if (rp.ridingVehId) continue; // People seated inside a vehicle use the vehicle collider
@@ -9394,7 +8993,13 @@ export function initVillageApp(rootEl: HTMLElement, canvasMount: HTMLElement): (
         if (!found) {
           for (const b of plazaBenches) {
             if (Math.hypot(p.x - b.x, p.z - b.z) < 3.0) {
-              found = { type: 'bench', bench: b, label: `E 키: ${b.name} 앉기` };
+              const occ = remoteBenches.get(b.id);
+              const cnt = occ ? occ.seats.length : 0;
+              found = {
+                type: 'bench',
+                bench: b,
+                label: cnt >= 2 ? `${b.name} 만석 (2/2)` : `E 키: ${b.name} 앉기 (${cnt}/2)`,
+              };
               break;
             }
           }
@@ -9448,7 +9053,7 @@ export function initVillageApp(rootEl: HTMLElement, canvasMount: HTMLElement): (
       } else if (Math.hypot(p.x, p.z - 14.3) < 4.5) {
         found = { type: 'exit', label: `E 키: ${currentVillageName()} 광장으로 나가기` };
       } else if (Math.hypot(p.x, p.z - 3.6) < 4.4) {
-        found = { type: 'slap_stage', label: 'E 키: 뺨 때리기 경기 참가 (PvP / 챔피언 NPC)' };
+        found = { type: 'slap_stage', label: 'E 키: 뺨 때리기 경기 참가 (실제 유저 PvP / 친구)' };
       }
     } else if (currentWorld === 'arm') {
       if (armMatch?.isParticipant) {
@@ -9456,7 +9061,7 @@ export function initVillageApp(rootEl: HTMLElement, canvasMount: HTMLElement): (
       } else if (Math.hypot(p.x, p.z - 14.3) < 4.5) {
         found = { type: 'exit', label: `E 키: ${currentVillageName()} 광장으로 나가기` };
       } else if (Math.hypot(p.x, p.z - 3.6) < 4.4) {
-        found = { type: 'arm_stage', label: 'E 키: 팔씨름 경기 참가 (PvP / 친구 / NPC)' };
+        found = { type: 'arm_stage', label: 'E 키: 팔씨름 경기 참가 (실제 유저 PvP / 친구)' };
       }
     } else if (currentWorld === 'club2') {
       if (p.y < 1.5 && Math.hypot(p.x, p.z - 33) < 4.5) {
@@ -9537,18 +9142,18 @@ export function initVillageApp(rootEl: HTMLElement, canvasMount: HTMLElement): (
     nearbyOtherVeh = null;
     nearbyOtherTable = null;
     if (incomingRideReq && Date.now() < incomingRideReq.expiresAt) {
-      nextRideLabel = `G 키: ${incomingRideReq.requesterName}님 차량 탑승 승낙하기`;
+      nextRideLabel = `G 키: ${incomingRideReq.requesterName}님 차량 탑승 수락하기`;
     } else if (incomingTableReq && Date.now() < incomingTableReq.expiresAt) {
-      incomingRideReq = null;
+      if (incomingRideReq) hideRideRequestBanner();
       nextRideLabel = `G 키: ${incomingTableReq.requesterName}님 VIP 테이블 합석 허락하기`;
     } else {
-      incomingRideReq = null;
+      if (incomingRideReq) hideRideRequestBanner();
       incomingTableReq = null;
       if (!ridingVeh && !passengerVeh && currentWorld === 'plaza') {
         let bestVeh: VehicleInfo | null = null;
         let bestDist = 4.4;
         for (const v of plazaVehicles) {
-          if (v.ownerId === mySessionId || !v.twoSeater || approvedVehicleIds.has(v.id)) continue;
+          if (v.ownerId === mySessionId || approvedVehicleIds.has(v.id)) continue;
           const d = Math.hypot(p.x - v.group.position.x, p.z - v.group.position.z);
           if (d < bestDist) {
             bestDist = d;
@@ -9556,7 +9161,7 @@ export function initVillageApp(rootEl: HTMLElement, canvasMount: HTMLElement): (
           }
         }
         for (const rv of remoteVehicles.values()) {
-          if (rv.ownerId === mySessionId || !rv.twoSeater || approvedVehicleIds.has(rv.id)) continue;
+          if (rv.ownerId === mySessionId || approvedVehicleIds.has(rv.id)) continue;
           const d = Math.hypot(p.x - rv.group.position.x, p.z - rv.group.position.z);
           if (d < bestDist) {
             bestDist = d;
@@ -9565,7 +9170,7 @@ export function initVillageApp(rootEl: HTMLElement, canvasMount: HTMLElement): (
         }
         if (bestVeh) {
           nearbyOtherVeh = bestVeh;
-          nextRideLabel = `G 키: ${bestVeh.ownerName}님 차량 탑승 허락 요청하기`;
+          nextRideLabel = `G 키: ${bestVeh.ownerName}님 이동수단 탑승 허락 요청하기`;
         }
       } else if (!curSeat && (currentWorld === 'club1' || currentWorld === 'club2')) {
         const pool = currentWorld === 'club1' ? club1Tables : club2Tables;
@@ -9601,28 +9206,10 @@ export function initVillageApp(rootEl: HTMLElement, canvasMount: HTMLElement): (
       }
     }
 
-    // Nearby person profile prompt (R key on PC / touch button on Mobile) — tighter proximity radius (3.6m)
-    const npcPool =
-      currentWorld === 'plaza'
-        ? plazaNpcs
-        : currentWorld === 'club1'
-          ? club1Npcs
-          : currentWorld === 'club2'
-            ? club2Npcs
-            : [];
+    // Nearby real player profile prompt (R key on PC / touch button on Mobile) — tighter proximity radius (3.6m)
     let closestProf: UserProfile | null = null;
     let closestDist = 3.6;
     if (!slapMatch?.isParticipant && !armMatch?.isParticipant) {
-      for (let i = 0; i < npcPool.length; i++) {
-        const n = npcPool[i];
-        if (!n.group.visible || !n.profile || blockedUsers.includes(n.profile.name)) continue;
-        if (Math.abs(n.group.position.y - p.y) >= 2.2) continue;
-        const d = n.group.position.distanceTo(p);
-        if (d < closestDist) {
-          closestDist = d;
-          closestProf = n.profile;
-        }
-      }
       for (const rp of remotePlayers.values()) {
         if (rp.world !== currentWorld || !rp.av.group.visible || blockedUsers.includes(rp.name)) continue;
         if (Math.abs(rp.av.group.position.y - p.y) >= 2.2) continue;
@@ -9957,13 +9544,28 @@ export function initVillageApp(rootEl: HTMLElement, canvasMount: HTMLElement): (
       let rIdx = 0;
       for (const rp of remotePlayers.values()) {
         rIdx++;
+        const wantVis = shouldShowRemotePlayer(rp.id, rp.world, rp.name);
+        if (rp.av.group.visible !== wantVis) rp.av.group.visible = wantVis;
         if (rp.world !== currentWorld || !rp.av.group.visible) continue;
         const g = rp.av.group;
-        g.position.x = THREE.MathUtils.damp(g.position.x, rp.targetX, 11, dt);
-        g.position.y = THREE.MathUtils.damp(g.position.y, rp.targetY, 12, dt);
-        g.position.z = THREE.MathUtils.damp(g.position.z, rp.targetZ, 11, dt);
-        const dAng = Math.atan2(Math.sin(rp.targetRy - g.rotation.y), Math.cos(rp.targetRy - g.rotation.y));
-        g.rotation.y += dAng * Math.min(1, dt * 11);
+        const riddenVeh = rp.ridingVehId && currentWorld === 'plaza' ? findVehicleById(rp.ridingVehId) : null;
+        if (riddenVeh) {
+          const isPass = riddenVeh.passengerId === rp.id && Boolean(riddenVeh.passOff);
+          const seatOff = isPass && riddenVeh.passOff ? riddenVeh.passOff : riddenVeh.driverOff;
+          tmpVehOff.copy(seatOff).applyAxisAngle(upAxis, riddenVeh.group.rotation.y);
+          g.position.set(
+            riddenVeh.group.position.x + tmpVehOff.x,
+            tmpVehOff.y,
+            riddenVeh.group.position.z + tmpVehOff.z
+          );
+          g.rotation.set(0, riddenVeh.group.rotation.y, 0);
+        } else {
+          g.position.x = THREE.MathUtils.damp(g.position.x, rp.targetX, 11, dt);
+          g.position.y = THREE.MathUtils.damp(g.position.y, rp.targetY, 12, dt);
+          g.position.z = THREE.MathUtils.damp(g.position.z, rp.targetZ, 11, dt);
+          const dAng = Math.atan2(Math.sin(rp.targetRy - g.rotation.y), Math.cos(rp.targetRy - g.rotation.y));
+          g.rotation.y += dAng * Math.min(1, dt * 11);
+        }
 
         const distSq = (g.position.x - camX) * (g.position.x - camX) + (g.position.z - camZ) * (g.position.z - camZ);
         // Hide distant floating nameplates > 45m to save sprite overdraw at 100 players
@@ -10011,21 +9613,21 @@ export function initVillageApp(rootEl: HTMLElement, canvasMount: HTMLElement): (
             sitting: Boolean(curSeat),
             ridingVehId: activeVehId || null,
           });
-          if (ridingVeh && !ridingVeh.isNpcDemo) {
+          if (ridingVeh) {
             wsSend({
               type: 'vehicle:update',
               id: ridingVeh.id,
               x: Number(ridingVeh.group.position.x.toFixed(2)),
               z: Number(ridingVeh.group.position.z.toFixed(2)),
               ry: Number(ridingVeh.group.rotation.y.toFixed(3)),
-              driving: ridingVeh.ownerId === mySessionId ? moving : false,
+              driving: moving || ridingVeh.ownerId === mySessionId,
             });
           }
         }
       }
     }
 
-    // Player & NPC animations
+    // Local Player animations
     animAvatar(
       player,
       bt,
@@ -10038,28 +9640,11 @@ export function initVillageApp(rootEl: HTMLElement, canvasMount: HTMLElement): (
     );
 
     if (currentWorld === 'plaza') {
-      const pX = player.group.position.x;
-      const pZ = player.group.position.z;
-      for (let i = 0; i < plazaNpcs.length; i++) {
-        const n = plazaNpcs[i];
-        const dx = n.group.position.x - pX;
-        const dz = n.group.position.z - pZ;
-        if (dx * dx + dz * dz < 900 || (frameCount + i) % 2 === 0) {
-          animAvatar(n, bt, el, 0, false, false, false, false);
-        }
-      }
       flashOverlay.style.opacity = '0';
     } else if (currentWorld === 'club1') {
       const nz = player.group.position.y > 2.8 ? '2F' : '1F';
       if (nz !== currentZone) {
         currentZone = nz;
-      }
-      animAvatar(dj1Av, bt, el, 1.4, true, false);
-      for (let i = 0; i < club1Npcs.length; i++) {
-        if ((frameCount + i) % 2 === 0) {
-          const n = club1Npcs[i];
-          animAvatar(n, bt, el, n.baseY, true, false);
-        }
       }
       const p0 = Math.pow(Math.abs(Math.sin(bt)), 3);
       limeFlashLight1.intensity = 175 + p0 * 165;
@@ -10068,7 +9653,6 @@ export function initVillageApp(rootEl: HTMLElement, canvasMount: HTMLElement): (
       djLedBars1.forEach((b, i) => (b.scale.y = 0.35 + Math.abs(Math.sin(el * 8 + i)) * 2.1));
       speakers1.forEach((s) => s.scale.setScalar(1 + p0 * 0.05));
     } else if (currentWorld === 'slap') {
-      animAvatar(slapRefereeAv, bt * 0.4, el, 0.6, false, false, false, false);
       slapSpotLeft.intensity = 210 + Math.sin(el * 2.4) * 28;
       slapSpotRight.intensity = 210 + Math.cos(el * 2.4) * 28;
 
@@ -10079,10 +9663,9 @@ export function initVillageApp(rootEl: HTMLElement, canvasMount: HTMLElement): (
         slapGaugeNeedle.style.left = `${posPct.toFixed(1)}%`;
       }
 
-      // Update stage fighter idle & OVER-THE-TOP 3D slap windup, flying launch, helicopter flips & floor bounce
+      // Update stage fighter idle & 3D slap reaction (bounded cleanly to stage so characters never drift off-screen!)
       slapCamTrackX = 0;
       if (slapLeftAv && slapRightAv) {
-        // Always reset base world transforms cleanly before applying dramatic slap offsets
         slapLeftAv.group.position.set(-1.45, 0.6, -2.5);
         slapLeftAv.group.rotation.set(0, Math.PI / 2, 0);
         slapRightAv.group.position.set(1.45, 0.6, -2.5);
@@ -10094,7 +9677,7 @@ export function initVillageApp(rootEl: HTMLElement, canvasMount: HTMLElement): (
           if (slapHitstop > 0) {
             slapHitstop = Math.max(0, slapHitstop - dt);
           } else {
-            slapAnimState.t += dt;
+            slapAnimState.t = Math.min(slapAnimState.duration, slapAnimState.t + dt);
           }
           const st = slapAnimState;
           const atk = st.attackerSide === 'left' ? slapLeftAv : slapRightAv;
@@ -10104,14 +9687,12 @@ export function initVillageApp(rootEl: HTMLElement, canvasMount: HTMLElement): (
           const windupEnd = 0.28;
 
           if (st.t < windupEnd) {
-            // Dramatic full-body coil wind-up!
             const u = st.t / windupEnd;
             const e = u * u;
             atk.rig.rotation.y = -1.15 * e;
             atk.rig.rotation.z = -0.22 * e;
             atk.rightArm.rotation.set(-0.45 * e, 0, -2.35 * e);
             atk.leftArm.rotation.set(0.35 * e, 0, 0.65 * e);
-            slapRefereeAv.rig.rotation.y = -dirX * 0.32 * u;
           } else {
             if (!st.impactFired) {
               st.impactFired = true;
@@ -10135,7 +9716,6 @@ export function initVillageApp(rootEl: HTMLElement, canvasMount: HTMLElement): (
             const ft = Math.min(1, (st.t - windupEnd) / postDur);
             const easeOut = 1 - Math.pow(1 - ft, 3);
 
-            // Attacker whip follow-through + victory fist pump on huge hit
             if (st.power01 >= 0.92 || st.isKo) {
               if (ft < 0.35) {
                 atk.rig.rotation.y = 1.25 * (1 - ft);
@@ -10151,18 +9731,17 @@ export function initVillageApp(rootEl: HTMLElement, canvasMount: HTMLElement): (
               atk.rightArm.rotation.set(-1.45 * (1 - ft * 0.65), 0, -0.4 + easeOut * 0.35);
             }
 
-            // Exaggerated Defender Flying Launch, Helicopter Flips & Floor Bounce!
             const isMega = st.power01 >= 0.94 || st.isKo;
             const isCrit = st.power01 >= 0.78;
             const isGood = st.power01 >= 0.45;
 
             if (isMega || isCrit) {
-              const launchDist = isMega ? 8.6 : 4.9;
-              const peakH = isMega ? 3.25 : 2.05;
-              const spins = isMega ? Math.PI * 5.0 : Math.PI * 3.0; // 2.5 or 1.5 full airborne flips!
+              const launchDist = isMega ? 3.2 : 2.3;
+              const peakH = isMega ? 2.4 : 1.65;
+              const spins = isMega ? Math.PI * 4.0 : Math.PI * 2.0;
               const flightEnd = 0.42;
-              const bounce1End = 0.62;
-              const bounce2End = 0.76;
+              const bounce1End = 0.64;
+              const bounce2End = 0.78;
 
               let dx = 0;
               let dy = 0;
@@ -10176,81 +9755,66 @@ export function initVillageApp(rootEl: HTMLElement, canvasMount: HTMLElement): (
                 dy = Math.sin(u * Math.PI) * peakH;
                 spinX = -spins * u;
                 spinY = dirX * u * 3.2;
-                flail = Math.sin(ft * 44) * 1.65;
+                flail = Math.sin(ft * 44) * 1.45;
               } else {
                 if (!st.bounceDustFired) {
                   st.bounceDustFired = true;
-                  const landX = defBaseX + dirX * launchDist * 0.78;
-                  const landFloor = Math.abs(landX) > 5.2 ? 0.15 : 0.75;
-                  triggerSlapChalkBurst(landX, landFloor, -2.5, dirX, st.power01 * 0.72);
+                  const landX = Math.max(-4.2, Math.min(4.2, defBaseX + dirX * launchDist * 0.78));
+                  triggerSlapChalkBurst(landX, 0.75, -2.5, dirX, st.power01 * 0.72);
                 }
                 if (ft < bounce1End) {
                   const u = (ft - flightEnd) / (bounce1End - flightEnd);
                   dx = launchDist * (0.78 + 0.16 * u);
-                  dy = Math.sin(u * Math.PI) * (isMega ? 0.95 : 0.55);
-                  spinX = -spins - u * Math.PI * 0.6;
-                  flail = Math.sin(ft * 32) * 0.9;
+                  dy = Math.sin(u * Math.PI) * (isMega ? 0.75 : 0.45);
+                  spinX = -spins - u * Math.PI * 0.5;
+                  flail = Math.sin(ft * 32) * 0.8;
                 } else if (ft < bounce2End) {
                   const u = (ft - bounce1End) / (bounce2End - bounce1End);
                   dx = launchDist * (0.94 + 0.06 * u);
-                  dy = Math.sin(u * Math.PI) * (isMega ? 0.36 : 0.18);
+                  dy = Math.sin(u * Math.PI) * (isMega ? 0.28 : 0.15);
                   spinX = -Math.PI * 0.5;
                 } else if (st.isKo) {
-                  // KO: stay sprawled flat on arena floor twitching comically!
                   dx = launchDist;
                   dy = 0;
                   spinX = -Math.PI * 0.5;
-                  flail = Math.sin(ft * 40) * 0.18;
+                  flail = 0;
                 } else {
-                  // Scramble up & sprint back to the podium mark!
                   const rec = (ft - bounce2End) / (1 - bounce2End);
                   const recEase = rec * rec * (3 - 2 * rec);
                   dx = launchDist * (1 - recEase);
-                  dy = Math.abs(Math.sin(rec * Math.PI * 4)) * 0.25;
+                  dy = Math.abs(Math.sin(rec * Math.PI * 4)) * 0.22;
                   spinX = -Math.PI * 0.5 * (1 - recEase);
                 }
               }
 
-              const worldX = defBaseX + dirX * dx;
-              const floorBase = Math.abs(worldX) > 5.2 ? 0.0 : 0.6;
+              const worldX = Math.max(-4.2, Math.min(4.2, defBaseX + dirX * dx));
               def.group.position.x = worldX;
-              def.group.position.y = floorBase + dy + (spinX < -1.0 ? 0.38 : 0);
+              def.group.position.y = 0.6 + dy + (spinX < -1.0 ? 0.32 : 0);
               def.rig.rotation.x = spinX;
               def.rig.rotation.y = spinY;
               def.leftArm.rotation.set(-1.6 + flail, 0, 1.3);
               def.rightArm.rotation.set(-1.6 - flail, 0, -1.3);
               def.leftLeg.rotation.x = flail * 0.7;
               def.rightLeg.rotation.x = -flail * 0.7;
-              slapCamTrackX = dirX * Math.min(3.4, dx * 0.38);
-
-              // Referee freaks out, jumps & grabs head!
-              const refJump = Math.sin(Math.min(1, ft * 2.2) * Math.PI) * 0.55;
-              slapRefereeAv.rig.position.y = refJump;
-              slapRefereeAv.rig.rotation.y = dirX * 0.85 * Math.min(1, ft * 3);
-              slapRefereeAv.leftArm.rotation.set(-2.55, 0, 0.55);
-              slapRefereeAv.rightArm.rotation.set(-2.55, 0, -0.55);
+              slapCamTrackX = dirX * Math.min(2.1, dx * 0.35);
             } else if (isGood) {
-              // Violent head snap + 2.2m stumble back with waving arms
               const wave = Math.sin(ft * Math.PI);
-              const dx = wave * 2.2;
-              def.group.position.x = defBaseX + dirX * dx;
-              def.group.position.y = 0.6 + Math.abs(Math.sin(ft * Math.PI * 3)) * 0.24;
+              const dx = wave * 1.8;
+              def.group.position.x = Math.max(-4.2, Math.min(4.2, defBaseX + dirX * dx));
+              def.group.position.y = 0.6 + Math.abs(Math.sin(ft * Math.PI * 3)) * 0.22;
               def.rig.rotation.z = -wave * 0.58;
               def.rig.rotation.y = wave * 1.25;
               def.leftArm.rotation.set(-1.2, 0, 1.1 + Math.sin(ft * 28) * 0.6);
               def.rightArm.rotation.set(-1.2, 0, -1.1 - Math.sin(ft * 28) * 0.6);
-              slapCamTrackX = dirX * dx * 0.25;
-              slapRefereeAv.rig.rotation.y = dirX * 0.48 * wave;
+              slapCamTrackX = dirX * dx * 0.22;
             } else {
-              // Weak hit: comic stagger & wobble
               const snap = Math.sin(Math.min(1, ft * 2.0) * Math.PI);
-              def.group.position.x = defBaseX + dirX * snap * 0.62;
+              def.group.position.x = Math.max(-4.2, Math.min(4.2, defBaseX + dirX * snap * 0.58));
               def.rig.rotation.z = -snap * 0.35 + Math.sin(ft * 24) * 0.14 * (1 - ft);
               def.rig.rotation.y = snap * 0.75;
-              slapRefereeAv.rig.rotation.y = dirX * 0.28 * (1 - ft);
             }
 
-            if (st.t >= st.duration && !st.isKo) {
+            if (st.t >= st.duration) {
               slapAnimState = null;
             }
           }
@@ -10285,52 +9849,11 @@ export function initVillageApp(rootEl: HTMLElement, canvasMount: HTMLElement): (
         flashOverlay.style.opacity = '0';
       }
     } else if (currentWorld === 'arm') {
-      animAvatar(armRefereeAv, bt * 0.45, el, 0.78, false, false, false, false);
       const isActiveArm = Boolean(armMatch && armMatch.phase === 'active');
       armRig.spotLeft.intensity = (isActiveArm ? 255 : 205) + Math.sin(el * (isActiveArm ? 5.2 : 2.2)) * 32;
       armRig.spotRight.intensity = (isActiveArm ? 255 : 205) + Math.cos(el * (isActiveArm ? 5.2 : 2.2)) * 32;
 
-      // Local NPC Arm Wrestling Match Simulation (Countdown -> Active Tug-of-War & AI Power Bursts -> Pin/Timeout)
-      if (armMatch && armMatch.mode === 'npc' && armMatch.phase !== 'finished') {
-        if (armMatch.phase === 'countdown') {
-          armMatch.countdownSec -= dt;
-          if (armMatch.countdownSec <= 0) {
-            armMatch.phase = 'active';
-            armMatch.countdownSec = 0;
-            showArmCallout(formatPromptForDevice('GO!! SPACE 키를 빠르게 연타하세요!'), true, 1200);
-            audio.playSfx(580, 920, 0.18);
-            audio.nudgeModeChange();
-          }
-          syncArmMatchHud();
-        } else if (armMatch.phase === 'active' && armMatch.npcTier) {
-          const spec = armMatch.npcTier;
-          armMatch.timeLeftSec = Math.max(0, armMatch.timeLeftSec - dt);
-          // Organic surging NPC push resistance
-          const rhythm = 0.86 + Math.sin(el * 3.8) * 0.14 + Math.cos(el * 7.3) * 0.08;
-          armMatch.balance = Math.max(-100, Math.min(100, armMatch.balance - spec.pushPerSec * rhythm * dt));
-          armMatch.rightFever = Math.min(100, armMatch.rightFever + (100 / Math.max(1.5, spec.burstIntervalSec)) * dt);
-
-          armMatch.npcBurstCd = (armMatch.npcBurstCd ?? spec.burstIntervalSec) - dt;
-          if (armMatch.npcBurstCd <= 0) {
-            armMatch.npcBurstCd = spec.burstIntervalSec * (0.85 + Math.random() * 0.35);
-            armMatch.rightFever = 0;
-            armMatch.balance = Math.max(-100, armMatch.balance - spec.burstPower);
-            armRig.triggerPowerBurst(-1, 1.05);
-            armCamShake = 0.15;
-            armFlashAlpha = 0.28;
-            audio.playArmBurstSfx();
-            showArmCallout(`${spec.name} 기합 돌진!!`, false, 950);
-          }
-
-          if (armMatch.balance <= -100) {
-            finishNpcArmMatch('right', 'pin');
-          } else if (armMatch.timeLeftSec <= 0) {
-            finishNpcArmMatch(armMatch.balance >= 0 ? 'left' : 'right', 'timeout');
-          } else if (frameCount % 3 === 0) {
-            syncArmMatchHud();
-          }
-        }
-      } else if (armMatch && armMatch.mode === 'pvp' && armMatch.phase === 'countdown') {
+      if (armMatch && armMatch.mode === 'pvp' && armMatch.phase === 'countdown') {
         armMatch.countdownSec = Math.max(0, armMatch.countdownSec - dt);
         if (frameCount % 5 === 0) syncArmMatchHud();
       }
@@ -10362,7 +9885,6 @@ export function initVillageApp(rootEl: HTMLElement, canvasMount: HTMLElement): (
           loseAv.leftArm.rotation.set(0.35, 0, 0.25);
           loseAv.rightArm.rotation.set(0.35, 0, -0.25);
         } else {
-          // Both players lean over the table with locked right arm raised forward!
           armLeftAv.rig.rotation.x = 0.2 + norm * 0.14 + shake;
           armLeftAv.rig.rotation.z = -norm * 0.14;
           armLeftAv.rightArm.rotation.set(-1.28, 0, -0.18 - norm * 0.35);
@@ -10373,7 +9895,6 @@ export function initVillageApp(rootEl: HTMLElement, canvasMount: HTMLElement): (
           armRightAv.rightArm.rotation.set(-1.28, 0, -0.18 + norm * 0.35);
           armRightAv.leftArm.rotation.set(-0.62, 0, 0.45);
         }
-        armRefereeAv.rig.rotation.y = norm * 0.45;
       }
 
       if (armFlashAlpha > 0.005) {
@@ -10385,13 +9906,6 @@ export function initVillageApp(rootEl: HTMLElement, canvasMount: HTMLElement): (
         flashOverlay.style.opacity = '0';
       }
     } else {
-      animAvatar(dj2Av, bt, el, 1.2, true, false);
-      for (let i = 0; i < club2Npcs.length; i++) {
-        if ((frameCount + i) % 2 === 0) {
-          const n = club2Npcs[i];
-          animAvatar(n, bt, el, n.baseY, true, false);
-        }
-      }
       led2Cube.rotation.y += dt * 0.45;
       goldLight2.intensity = 190 + Math.abs(Math.sin(bt)) * 130;
       limeFlashLight2.intensity = 180 + Math.abs(Math.cos(bt)) * 140;
@@ -10529,7 +10043,6 @@ export function initVillageApp(rootEl: HTMLElement, canvasMount: HTMLElement): (
   // Full cleanup on React unmount
   return () => {
     disposed = true;
-    clearPhoneAuthSession();
     if (cloudSyncTimer !== null) {
       window.clearTimeout(cloudSyncTimer);
       cloudSyncTimer = null;
@@ -10557,11 +10070,7 @@ export function initVillageApp(rootEl: HTMLElement, canvasMount: HTMLElement): (
       ws = null;
     }
     clearStageFighters();
-    slapRefereeAv.group.parent?.remove(slapRefereeAv.group);
-    disposeAvatar(slapRefereeAv);
     clearArmMatchFighters();
-    armRefereeAv.group.parent?.remove(armRefereeAv.group);
-    disposeAvatar(armRefereeAv);
     for (const rp of remotePlayers.values()) {
       rp.av.group.parent?.remove(rp.av.group);
       disposeAvatar(rp.av);
@@ -10571,7 +10080,7 @@ export function initVillageApp(rootEl: HTMLElement, canvasMount: HTMLElement): (
     intervals.forEach((id) => window.clearInterval(id));
     timeouts.forEach((id) => window.clearTimeout(id));
     cleanups.forEach((fn) => fn());
-    audio.stop();
+    audio.dispose();
     controls.dispose();
     envTex.dispose();
     renderer.dispose();

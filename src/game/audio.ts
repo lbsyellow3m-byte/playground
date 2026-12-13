@@ -1,5 +1,7 @@
 import type { WorldId } from './types';
 
+let activeClubAudio: ClubAudio | null = null;
+
 export class ClubAudio {
   ctx: AudioContext | null = null;
   master: GainNode | null = null;
@@ -7,6 +9,9 @@ export class ClubAudio {
   playing = false;
   step = 0;
   private timerId: number | null = null;
+  private sfxTimers = new Set<number>();
+  private loopGen = 0;
+  private disposed = false;
   private getWorldState: () => {
     world: WorldId;
     zone: string;
@@ -26,7 +31,12 @@ export class ClubAudio {
   }
 
   init() {
-    if (this.ctx) return;
+    if (this.disposed) return;
+    if (activeClubAudio && activeClubAudio !== this) {
+      activeClubAudio.dispose();
+    }
+    activeClubAudio = this;
+    if (this.ctx && this.ctx.state !== 'closed') return;
     const AudioCtx = window.AudioContext || (window as unknown as { webkitAudioContext: typeof AudioContext }).webkitAudioContext;
     this.ctx = new AudioCtx();
     this.master = this.ctx.createGain();
@@ -39,39 +49,73 @@ export class ClubAudio {
   }
 
   setMuffle(muffled: boolean) {
-    if (!this.filter || !this.ctx) return;
+    if (!this.filter || !this.ctx || this.ctx.state === 'closed') return;
     this.filter.frequency.setTargetAtTime(muffled ? 920 : 18000, this.ctx.currentTime, 0.2);
   }
 
   start() {
-    if (!this.ctx || this.playing) return;
+    if (this.disposed || !this.ctx || this.ctx.state === 'closed' || this.playing) return;
+    if (activeClubAudio && activeClubAudio !== this) {
+      activeClubAudio.dispose();
+    }
+    activeClubAudio = this;
     if (this.ctx.state === 'suspended') {
       this.ctx.resume().catch(() => {});
     }
     this.playing = true;
-    this.loop();
+    if (this.timerId !== null) {
+      window.clearTimeout(this.timerId);
+      this.timerId = null;
+    }
+    this.loopGen += 1;
+    this.loop(this.loopGen);
   }
 
   stop() {
     this.playing = false;
+    this.loopGen += 1;
     if (this.timerId !== null) {
       window.clearTimeout(this.timerId);
       this.timerId = null;
     }
   }
 
+  dispose() {
+    this.disposed = true;
+    this.stop();
+    for (const id of this.sfxTimers) {
+      window.clearTimeout(id);
+    }
+    this.sfxTimers.clear();
+    if (activeClubAudio === this) {
+      activeClubAudio = null;
+    }
+    const oldCtx = this.ctx;
+    this.ctx = null;
+    this.master = null;
+    this.filter = null;
+    if (oldCtx && oldCtx.state !== 'closed') {
+      oldCtx.close().catch(() => {});
+    }
+  }
+
   nudgeModeChange() {
-    if (!this.playing || !this.ctx) return;
+    if (this.disposed || !this.playing || !this.ctx || this.ctx.state === 'closed') return;
     if (this.timerId !== null) {
       window.clearTimeout(this.timerId);
       this.timerId = null;
     }
     this.step = 0;
-    this.loop();
+    this.loopGen += 1;
+    this.loop(this.loopGen);
   }
 
-  private loop() {
-    if (!this.playing || !this.ctx || !this.filter) return;
+  private loop(gen: number) {
+    if (this.disposed || !this.playing || gen !== this.loopGen || !this.ctx || this.ctx.state === 'closed' || !this.filter) return;
+    if (this.timerId !== null) {
+      window.clearTimeout(this.timerId);
+      this.timerId = null;
+    }
     const t = this.ctx.currentTime;
     const { world, zone, fishing = 'off', armActive = false } = this.getWorldState();
     const isFishingBattle = fishing === 'battle';
@@ -305,7 +349,10 @@ export class ClubAudio {
     }
 
     this.step = (this.step + 1) % 16;
-    this.timerId = window.setTimeout(() => this.loop(), (60 / bpm / 4) * 1000);
+    this.timerId = window.setTimeout(() => {
+      this.timerId = null;
+      this.loop(gen);
+    }, (60 / bpm / 4) * 1000);
   }
 
   playSfx(f1: number, f2: number, dur = 0.12) {
@@ -518,9 +565,11 @@ export class ClubAudio {
     }
 
     // 4. Instant stadium crowd roar & cheer response!
-    window.setTimeout(() => {
+    const tid = window.setTimeout(() => {
+      this.sfxTimers.delete(tid);
       this.playCrowdCheer(Math.min(1, p + (isKo ? 0.25 : 0)), isKo);
     }, 90);
+    this.sfxTimers.add(tid);
   }
 
   playArmBurstSfx() {
@@ -572,6 +621,10 @@ export class ClubAudio {
       bo.start(t + 0.06 + idx * 0.05);
       bo.stop(t + 0.68);
     });
-    window.setTimeout(() => this.playCrowdCheer(0.95, true), 110);
+    const tid = window.setTimeout(() => {
+      this.sfxTimers.delete(tid);
+      this.playCrowdCheer(0.95, true);
+    }, 110);
+    this.sfxTimers.add(tid);
   }
 }

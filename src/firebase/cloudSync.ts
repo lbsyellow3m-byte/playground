@@ -1,10 +1,7 @@
 import {
   onAuthStateChanged,
-  RecaptchaVerifier,
-  signInWithPhoneNumber,
   signInWithPopup,
   signOut,
-  type ConfirmationResult,
   type Unsubscribe,
   type User,
 } from 'firebase/auth';
@@ -77,6 +74,22 @@ function sanitizeStringList(list: unknown, maxItems: number, maxItemLen = 64): s
     seen.add(trimmed);
     out.push(trimmed);
     if (out.length >= maxItems) break;
+  }
+  return out;
+}
+
+const SAFE_PHOTO_DATA_URL_RE = /^data:image\/(jpeg|png|webp);base64,[A-Za-z0-9+/=]+$/;
+
+export function sanitizePhotos(list: unknown): string[] {
+  if (!Array.isArray(list)) return [];
+  const out: string[] = [];
+  for (const item of list) {
+    if (typeof item !== 'string') continue;
+    const trimmed = item.trim();
+    if (trimmed.length > 0 && trimmed.length <= 60000 && SAFE_PHOTO_DATA_URL_RE.test(trimmed)) {
+      out.push(trimmed);
+      if (out.length >= 3) break;
+    }
   }
   return out;
 }
@@ -167,109 +180,6 @@ export function classifyCoinCategory(label: string, delta: number): CoinTxCatego
   return 'other';
 }
 
-let recaptchaVerifier: RecaptchaVerifier | null = null;
-let pendingPhoneConfirmation: ConfirmationResult | null = null;
-
-export function toKoreanE164(rawDigits: string): string {
-  const digits = String(rawDigits || '').replace(/\D/g, '');
-  if (/^01[016789]\d{7,8}$/.test(digits)) {
-    return `+82${digits.slice(1)}`;
-  }
-  if (/^821[016789]\d{7,8}$/.test(digits)) {
-    return `+${digits}`;
-  }
-  return `+82${digits}`;
-}
-
-export function maskKoreanPhone(raw: string): string {
-  const digits = String(raw || '').replace(/\D/g, '');
-  let local = digits;
-  if (local.startsWith('82') && local.length >= 11) {
-    local = `0${local.slice(2)}`;
-  }
-  if (local.length === 11) return `${local.slice(0, 3)}-****-${local.slice(7)}`;
-  if (local.length === 10) return `${local.slice(0, 3)}-***-${local.slice(6)}`;
-  return '본인인증 완료';
-}
-
-export function clearPhoneAuthSession(): void {
-  pendingPhoneConfirmation = null;
-  if (recaptchaVerifier) {
-    try {
-      recaptchaVerifier.clear();
-    } catch {
-      /* ignore */
-    }
-    recaptchaVerifier = null;
-  }
-  const container = document.getElementById('firebase-recaptcha-container');
-  if (container) container.innerHTML = '';
-}
-
-function getOrCreateRecaptcha(containerId = 'firebase-recaptcha-container'): RecaptchaVerifier {
-  if (recaptchaVerifier) return recaptchaVerifier;
-  const el = document.getElementById(containerId);
-  if (!el) {
-    throw new Error('reCAPTCHA container missing');
-  }
-  el.innerHTML = '';
-  auth.languageCode = 'ko';
-  recaptchaVerifier = new RecaptchaVerifier(auth, el, {
-    size: 'invisible',
-  });
-  return recaptchaVerifier;
-}
-
-export async function sendFirebasePhoneOtp(rawDigits: string): Promise<void> {
-  const phoneE164 = toKoreanE164(rawDigits);
-  clearPhoneAuthSession();
-  const verifier = getOrCreateRecaptcha();
-  try {
-    pendingPhoneConfirmation = await signInWithPhoneNumber(auth, phoneE164, verifier);
-  } catch (err) {
-    clearPhoneAuthSession();
-    throw err;
-  }
-}
-
-export async function verifyFirebasePhoneOtp(code: string): Promise<User> {
-  if (!pendingPhoneConfirmation) {
-    throw new Error('auth/missing-verification-id');
-  }
-  const cred = await pendingPhoneConfirmation.confirm(code.trim());
-  pendingPhoneConfirmation = null;
-  clearPhoneAuthSession();
-  return cred.user;
-}
-
-export function formatPhoneAuthError(err: unknown): string {
-  const code =
-    (err as { code?: string; message?: string } | null)?.code ||
-    (err instanceof Error ? err.message : '');
-  switch (code) {
-    case 'auth/operation-not-allowed':
-      return 'Firebase 콘솔에서 [전화(Phone) 로그인]을 먼저 활성화해야 SMS 인증을 사용할 수 있습니다.';
-    case 'auth/unauthorized-domain':
-      return 'Firebase 콘솔의 [승인된 도메인]에 현재 웹사이트 주소를 추가해주세요.';
-    case 'auth/invalid-phone-number':
-      return '올바른 휴대폰 번호 형식(예: 010-1234-5678)으로 입력해주세요.';
-    case 'auth/invalid-verification-code':
-      return '인증번호가 일치하지 않습니다. 문자로 받은 6자리 숫자를 다시 확인해주세요.';
-    case 'auth/code-expired':
-      return '인증번호가 만료되었습니다. [인증번호] 버튼을 눌러 다시 받아주세요.';
-    case 'auth/too-many-requests':
-      return '잠시 동안 요청 횟수가 너무 많습니다. 몇 분 후 다시 시도해주세요.';
-    case 'auth/quota-exceeded':
-      return '일일 SMS 발송 한도에 도달했습니다. 잠시 후 다시 시도하거나 Google 로그인을 이용해주세요.';
-    case 'auth/missing-verification-id':
-      return '먼저 [인증번호] 버튼을 눌러 SMS 인증번호를 받아주세요.';
-    case 'auth/captcha-check-failed':
-      return '보안 확인(reCAPTCHA)에 실패했습니다. 페이지를 새로고침 후 다시 시도해주세요.';
-    default:
-      return '휴대폰 SMS 인증 처리 중 오류가 발생했습니다. 잠시 후 다시 시도해주세요.';
-  }
-}
-
 export async function signInWithGoogle(): Promise<User> {
   const result = await signInWithPopup(auth, googleProvider);
   return result.user;
@@ -277,6 +187,16 @@ export async function signInWithGoogle(): Promise<User> {
 
 export async function signOutGoogle(): Promise<void> {
   await signOut(auth);
+}
+
+export async function getCurrentUserIdToken(): Promise<string | null> {
+  const user = auth.currentUser;
+  if (!user) return null;
+  try {
+    return await user.getIdToken();
+  } catch {
+    return null;
+  }
 }
 
 export function subscribeAuth(callback: (user: User | null) => void): Unsubscribe {
@@ -393,6 +313,7 @@ export async function loadCloudAccount(userId: string): Promise<{
     status: clampString(data.status, 60, ''),
     address: clampString(data.address, 40, ''),
     oneLiner: clampString(data.oneLiner, 80, ''),
+    photos: sanitizePhotos(data.photos),
   };
 
   return {
@@ -426,6 +347,7 @@ export async function saveCloudAccount(
 
   const authEmail = clampString(auth.currentUser?.email || '', 120, '');
   const safeEmail = input.email && input.email === authEmail ? authEmail : authEmail;
+  const safePhotos = sanitizePhotos(input.profile.photos);
 
   const mutableAccountFields = {
     gameUid: sanitizeGameUid(input.profile.uid),
@@ -439,6 +361,7 @@ export async function saveCloudAccount(
     address: clampString(input.profile.address, 40, ''),
     oneLiner: clampString(input.profile.oneLiner, 80, ''),
     email: safeEmail,
+    photos: safePhotos,
     style: sanitizeStyle(input.style),
     unlocked: sanitizeStringList(input.unlocked, 160, 64),
     ownedPasses: sanitizeOwnedPasses(input.ownedPasses),
@@ -467,6 +390,7 @@ export async function saveCloudAccount(
     gender: mutableAccountFields.gender,
     mbti: mutableAccountFields.mbti,
     oneLiner: mutableAccountFields.oneLiner,
+    photos: safePhotos,
     updatedAt: serverTimestamp(),
   };
 

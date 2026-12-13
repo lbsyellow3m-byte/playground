@@ -92,6 +92,7 @@ export interface UserProfile {
   phoneHash?: string;
   phoneMasked?: string;
   photos?: string[];
+  isAdmin?: boolean;
 }
 
 export interface DmMessage {
@@ -179,11 +180,18 @@ export interface VipPackage {
 }
 
 export interface BenchInfo {
+  id: string;
   name: string;
   x: number;
   z: number;
   seatPos: THREE.Vector3;
+  seatPositions: THREE.Vector3[];
   lookTarget: THREE.Vector3;
+}
+
+export interface BenchOccupancy {
+  benchId: string;
+  seats: Array<{ playerId: string; name: string; seatIdx: number }>;
 }
 
 export interface ClubTableInfo {
@@ -454,38 +462,88 @@ export const ONELINER_LIST = [
 ];
 
 export const BAD_WORDS = [
-  // Sexual / explicit / NSFW / escort
-  '섹스', '쎅스', '쎅', '섹파', '색파', '섹트', '섹시녀', '야동', '야사', '야설', '야짤',
-  '변태', '보지', '자지', '부랄', '불알', '고추빨', '유두', '꼭지', '젖꼭지', '가슴만',
-  '팬티', '노브라', '노팬티', '몸캠', '원나잇', '조건만남', '성매매', '출장안마', '안마방',
-  '오피녀', '룸싸롱', '포르노', '에로', '자위', '딸딸이', '오르가즘', '강간', '성폭행',
-  '몰카', '성기', '음경', '음부', '항문', '애무', '삽입', '정액', '사정', '페티쉬',
-  'ㅅㅅ', 'ㅆㅅ', 'ㅈㅈ', 'ㅂㅈ', 'ㅇㄷ', 'ㅁㅋ', 'ㅈㄱㅁㄴ',
+  // Sexual / explicit / NSFW / escort / obscene
+  '섹스', '쎅스', '쎅', '섹파', '색파', '섹트', '섹시녀', '섹남', '섹녀', '야동', '야사', '야설', '야짤',
+  '변태', '보지', '자지', '부랄', '불알', '고추빨', '유두', '꼭지', '젖꼭지', '가슴만', '유방', '음란',
+  '팬티', '노브라', '노팬티', '몸캠', '원나잇', '조건만남', '조건녀', '성매매', '출장안마', '안마방',
+  '오피녀', '오피걸', '룸싸롱', '포르노', '에로', '자위', '딸딸이', '딸치', '오르가즘', '강간', '성폭행',
+  '성추행', '몰카', '성기', '음경', '음부', '항문', '애무', '삽입', '정액', '사정', '페티쉬', '스폰',
+  '성관계', '성교', '잠자리', '모텔가', '벗방', '알몸', '나체', '누드', '후장', '콘돔', '질내', '구강성교',
+  '펠라', '오랄', '쓰리썸', '강제추행', '야한', '꼴린', '꼴려', '발기', '흥분', '신음', '음탕',
+  'ㅅㅅ', 'ㅆㅅ', 'ㅈㅈ', 'ㅂㅈ', 'ㅇㄷ', 'ㅁㅋ', 'ㅈㄱㅁㄴ', 'ㅇㄴㅇ', 'ㅅㅁㅁ',
   // Korean profanity / slurs / harassment
-  '씨발', '시발', '씨팔', '시팔', '씨바', '시바', '씨빨', '시빨', '씨벌', '시벌', '쒸발',
-  '병신', '빙신', '븅신', '등신', '개새끼', '개색기', '개세끼', '개색끼', '개년', '개놈',
-  '미친년', '미친놈', '창녀', '창년', '걸레년', '걸레', '보슬', '느금마', '느개비',
-  '니애미', '니애비', '애미뒤', '애비뒤', '호로새끼', '쌍년', '쌍놈', '꺼져', '닥쳐',
-  '뒤져', '뒈져', '좆', '존나', '졸라', '지랄', '염병', '옘병', '개지랄', '새끼', '쉐끼',
-  '씹새', '씹년', '씹놈', '씹덕', '썅', '뻐큐', '엿먹어', '개같', '후레자식', '또라이',
-  'ㅅㅂ', 'ㅆㅂ', 'ㅂㅅ', 'ㅈㄹ', 'ㄱㅅㄲ', 'ㄴㄱㅁ', 'ㅁㅊ', 'ㅈㄴ', 'ㅗ',
+  '씨발', '시발', '씨팔', '시팔', '씨바', '시바', '씨빨', '시빨', '씨벌', '시벌', '쒸발', '씌발', '시bal',
+  '병신', '빙신', '븅신', '등신', '뵹신', '병싄', '개새끼', '개색기', '개세끼', '개색끼', '개새기', '개년', '개놈',
+  '미친년', '미친놈', '미친새끼', '창녀', '창년', '창남', '걸레년', '걸레', '보슬', '느금마', '느금', '느개비',
+  '니애미', '니애비', '애미뒤', '애비뒤', '애미없', '애비없', '호로새끼', '호로자식', '쌍년', '쌍놈', '꺼져', '닥쳐',
+  '뒤져', '뒈져', '디져', '죽어라', '자살해', '좆', '존나', '졸라', '존만', '지랄', '염병', '옘병', '개지랄',
+  '새끼', '쉐끼', '쉨', '씹새', '씹년', '씹놈', '씹덕', '씹창', '썅', '뻐큐', '엿먹어', '개같', '후레자식',
+  '또라이', '돌아이', '정신병자', '장애인새끼', '한남충', '김치녀', '틀딱', '급식충', '맘충', '쓰레기새끼',
+  'ㅅㅂ', 'ㅆㅂ', 'ㅂㅅ', 'ㅈㄹ', 'ㄱㅅㄲ', 'ㄴㄱㅁ', 'ㅁㅊ', 'ㅈㄴ', 'ㅗ', 'ㄲㅈ', 'ㄷㅊ', 'ㅅㄲ', 'ㅄ', 'ㅈㄲ',
   // English profanity / sexual / explicit
-  'fuck', 'fuk', 'fck', 'fuq', 'shit', 'bitch', 'btch', 'dick', 'cock', 'pussy', 'cunt',
-  'porn', 'porno', 'sex', 'nude', 'naked', 'boob', 'tits', 'titty', 'asshole', 'whore',
-  'slut', 'rape', 'milf', 'bdsm', 'hentai', 'blowjob', 'handjob', 'cum', 'jizz', 'dildo',
-  'vibrator', 'onlyfans', 'fetish', 'erotic', 'penis', 'vagina', 'anal', 'orgasm', 'nsfw',
-  'motherfucker', 'mfker', 'bastard', 'nigger', 'nigga', 'faggot', 'retard',
+  'fuck', 'fuk', 'fck', 'fuq', 'phuck', 'shit', 'sh1t', 'bitch', 'btch', 'dick', 'd1ck', 'cock', 'pussy', 'cunt',
+  'porn', 'porno', 'sex', 'sexx', 'nude', 'naked', 'boob', 'tits', 'titty', 'asshole', 'whore', 'hooker',
+  'slut', 'rape', 'milf', 'bdsm', 'hentai', 'blowjob', 'handjob', 'cum', 'jizz', 'dildo', 'escort',
+  'vibrator', 'onlyfans', 'fetish', 'erotic', 'penis', 'vagina', 'anal', 'orgasm', 'nsfw', 'horny', 'xxx',
+  'motherfucker', 'mfker', 'bastard', 'nigger', 'nigga', 'faggot', 'retard', 'crap', 'suckmy', 'deepthroat',
 ];
 
+const LEET_MAP: Record<string, string> = {
+  '0': 'o',
+  '1': 'i',
+  '3': 'e',
+  '4': 'a',
+  '5': 's',
+  '7': 't',
+  '@': 'a',
+  '$': 's',
+  '!': 'i',
+};
+
 export function hasBadWord(text: string): boolean {
-  const raw = String(text || '').toLowerCase();
-  // Strip whitespace, punctuation, symbols, zero-width chars, and digits inserted to bypass filters
-  const stripped = raw.replace(/[\s\-_.,~!@#$%^&*()+=[\]{}|\\;:'"<>/?`·•\u200b-\u200d\ufeff]/g, '');
+  const raw = String(text || '').toLowerCase().normalize('NFKC');
+  // Strip whitespace, punctuation, symbols, zero-width chars, and invisible control chars
+  const stripped = raw.replace(/[\s\-_.,~!@#$%^&*()+=[\]{}|\\;:'"<>/?`·•★☆♥♡※\u200b-\u200f\ufeff]/g, '');
   const collapsed = stripped.replace(/(.)\1{2,}/g, '$1$1');
+  const singleCollapsed = stripped.replace(/(.)\1+/g, '$1');
   const alphaNumStripped = stripped.replace(/[0-9]/g, '');
-  return BAD_WORDS.some(
-    (w) => stripped.includes(w) || collapsed.includes(w) || (w.length >= 2 && alphaNumStripped.includes(w))
-  );
+  const leetDecoded = raw
+    .replace(/[013457@$!]/g, (ch) => LEET_MAP[ch] || ch)
+    .replace(/[^a-z가-힣ㄱ-ㅎㅏ-ㅣ]/g, '');
+  const leetSingle = leetDecoded.replace(/(.)\1+/g, '$1');
+
+  return BAD_WORDS.some((w) => {
+    if (stripped.includes(w) || collapsed.includes(w)) return true;
+    if (w.length >= 2 && (alphaNumStripped.includes(w) || leetDecoded.includes(w))) return true;
+    if (w.length >= 3 && (singleCollapsed.includes(w) || leetSingle.includes(w))) return true;
+    return false;
+  });
+}
+
+const RESERVED_ADMIN_PATTERNS = [
+  '관리자',
+  '운영자',
+  '어드민',
+  '마스터',
+  '매니저',
+  '총괄',
+  'admin',
+  'administrator',
+  'moderator',
+  'superadmin',
+  'sysop',
+  'gamemaster',
+];
+
+export function isReservedAdminNickname(name: string, isAdmin = false): boolean {
+  if (isAdmin) return false;
+  const cleaned = String(name || '')
+    .toLowerCase()
+    .normalize('NFKC')
+    .replace(/[\s\-_.,~!@#$%^&*()+=[\]{}|\\;:'"<>/?`·•0-9\u200b-\u200f\ufeff]/g, '');
+  if (!cleaned) return false;
+  if (cleaned === 'gm' || cleaned === 'master') return true;
+  return RESERVED_ADMIN_PATTERNS.some((p) => cleaned.includes(p));
 }
 
 export function escapeHtml(s: string): string {

@@ -11,7 +11,6 @@ import {
   type VehicleInfo,
   type VillageId,
 } from './types';
-import { buildPremiumVehicle } from './vehicles';
 import { buildAllAdBoards, type AdSlideConfig, type AdSlotMeta } from './adBoards';
 import { buildFishingLakeArea, type FishingVisualRig } from './fishingWorld';
 import { buildArmArenaInterior, type ArmArenaRig } from './armWorld';
@@ -2043,12 +2042,19 @@ export function buildAllWorlds(scene: THREE.Scene, maxAniso: number): WorldHandl
       g.add(l);
     });
     plazaGroup.add(g);
-    const benchName = `런던 빌리지 벤치 #${i + 1}`;
+    const benchId = `bench_${i + 1}`;
+    const benchName = `광장 벤치 #${i + 1}`;
+    const leftX = x - Math.cos(ry) * 0.78;
+    const leftZ = z + Math.sin(ry) * 0.78;
+    const rightX = x + Math.cos(ry) * 0.78;
+    const rightZ = z - Math.sin(ry) * 0.78;
     plazaBenches.push({
+      id: benchId,
       name: benchName,
       x,
       z,
-      seatPos: new THREE.Vector3(x, 0, z),
+      seatPos: new THREE.Vector3(leftX, 0, leftZ),
+      seatPositions: [new THREE.Vector3(leftX, 0, leftZ), new THREE.Vector3(rightX, 0, rightZ)],
       lookTarget: new THREE.Vector3(x + Math.sin(ry) * 4, 0, z + Math.cos(ry) * 4),
     });
     plazaColliders.push({
@@ -2057,21 +2063,9 @@ export function buildAllWorlds(scene: THREE.Scene, maxAniso: number): WorldHandl
       maxX: x + 1.72,
       minZ: z - 0.58,
       maxZ: z + 0.58,
-      tag: `bench:${benchName}`,
+      tag: `bench:${benchId}`,
     });
   });
-
-  // Resident-owned parked 2-seater vehicle (demonstrates G-key ride permission request even solo; only owner can drive!)
-  const npcRoadster = buildPremiumVehicle('convertible', '#69b8f0', 'none', maxAniso, {
-    id: 'veh_npc_doyun',
-    ownerId: 'npc_doyun',
-    ownerName: '도윤',
-    isNpcDemo: true,
-  });
-  npcRoadster.group.position.set(-14, 0, 10);
-  npcRoadster.group.rotation.y = Math.PI * 0.25;
-  plazaGroup.add(npcRoadster.group);
-  plazaVehicles.push(npcRoadster);
 
   // ==========================================
   // 2. STYLE BOUTIQUE (COZY ABLE-STYLE FITTING ROOM) & VIP GARAGE SHOWROOM

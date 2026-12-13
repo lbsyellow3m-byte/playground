@@ -18,7 +18,6 @@ export default function App() {
     <div ref={rootRef} className="village-root">
       {/* Isolated WebGL mount */}
       <div id="canvas-container" ref={canvasRef} />
-      <div id="firebase-recaptcha-container" aria-hidden="true" />
       <div id="club-flash-overlay" className="club-flash-overlay" />
       <div id="world-fade" className="world-fade" />
       <div id="camera-flash" className="camera-flash" />
@@ -62,79 +61,75 @@ export default function App() {
         </div>
       </div>
 
-      {/* 입장 오버레이 (비회원 접속 / 회원 접속 구분) */}
+      {/* 차량 동승/대여 요청 수신 카드 (차주 직접 수락/거절) */}
+      <div id="ride-req-banner" className="dm-request-card ride-req-card hidden">
+        <div className="dm-req-info">
+          <strong id="ride-req-name">닉네임</strong>님이 차량 탑승을 요청했어요!
+          <div id="ride-req-meta" className="dm-req-meta">수락을 눌러야 차량에 탈 수 있습니다.</div>
+        </div>
+        <div className="dm-req-actions">
+          <button id="btn-ride-req-accept" className="mini-btn accept" type="button">수락</button>
+          <button id="btn-ride-req-decline" className="mini-btn decline" type="button">거절</button>
+        </div>
+      </div>
+
+      {/* 실시간 1:1 친구 메시지 수신 알림 배너 */}
+      <button id="dm-notify-banner" className="dm-notify-banner hidden" type="button">
+        <span className="dm-notify-tag">1:1 메시지</span>
+        <div className="dm-notify-body">
+          <strong id="dm-notify-sender">친구</strong>
+          <span id="dm-notify-preview">메시지 내용</span>
+        </div>
+        <span className="dm-notify-cta">열기</span>
+      </button>
+
+      {/* 입장 오버레이 (PLAY GROUND 깔끔한 로고 + 구글 로그인 / 비회원 접속 / 관리자 로그인) */}
       <div id="entry-overlay">
-        <div className="entry-card">
-          <div id="entry-badge" className="entry-badge">LONDON VILLAGE · PULSE &amp; NOIR</div>
-          <h1 id="entry-title">런던 빌리지</h1>
-          <p id="entry-desc">
-            포근한 빌리지 광장에서 누구나 자유롭게 놀고,<br />
-            <b>Google 클라우드 계정</b> 또는 <b>회원 접속</b>으로 코인·코디·친구 기록을 안전하게 저장해보세요!
-          </p>
+        <div className="entry-card entry-card-clean">
+          <div className="entry-logo-wrap">
+            <div className="entry-logo-mark" aria-hidden="true">PG</div>
+            <h1 id="entry-title" className="entry-brand-title">PLAY GROUND</h1>
+          </div>
           <div id="entry-capacity-badge" className="entry-capacity-pill">
-            실시간 접속 인원: 1 / 100명 (NPC 제외)
+            실시간 접속 인원: 1 / 100명
           </div>
 
           {/* 이미 로그인된 회원 재접속 영역 */}
           <div id="entry-member-resume" className="entry-resume-box hidden">
             <div className="entry-resume-info">
               <span className="entry-member-pill">회원 계정 연결됨</span>
-              <span id="entry-cloud-badge" className="entry-cloud-pill hidden">클라우드 저장됨</span>
+              <span id="entry-cloud-badge" className="entry-cloud-pill hidden">실시간 저장</span>
               <strong id="entry-resume-name">닉네임</strong>
               <span id="entry-resume-uid" className="entry-resume-uid">#00000</span>
             </div>
             <button id="btn-entry-member-resume" className="primary-btn entry-member-btn" type="button">
-              회원 접속으로 입장하기 (사운드 ON)
+              입장하기
             </button>
             <button id="btn-entry-switch-account" className="entry-link-btn" type="button">
-              다른 계정으로 접속 / 비회원 전환
+              다른 계정으로 로그인 / 비회원 전환
             </button>
           </div>
 
-          {/* 비회원 / 회원 접속 선택 영역 */}
-          <div id="entry-choice-grid" className="entry-choice-col">
-            <div className="entry-section-card member-card">
-              <div className="entry-sec-title">회원 접속 (클라우드 계정 연동 · 첫 가입 5,000 C 지급)</div>
-              <div className="entry-sec-desc">어느 기기에서나 코인·코디·친구 자동 저장 · 1:1 대화 · 유료 코디/차량/VIP</div>
-              <button id="btn-entry-google-login" className="google-auth-btn" type="button">
-                <svg className="google-auth-icon" viewBox="0 0 24 24" aria-hidden="true">
-                  <path fill="#4285F4" d="M23.49 12.27c0-.79-.07-1.54-.19-2.27H12v4.51h6.47a5.53 5.53 0 0 1-2.4 3.63v3h3.88c2.27-2.09 3.54-5.17 3.54-8.87z" />
-                  <path fill="#34A853" d="M12 24c3.24 0 5.95-1.08 7.93-2.91l-3.88-3c-1.08.72-2.45 1.16-4.05 1.16-3.12 0-5.77-2.11-6.72-4.96H1.29v3.09A12 12 0 0 0 12 24z" />
-                  <path fill="#FBBC05" d="M5.28 14.29A7.22 7.22 0 0 1 4.9 12c0-.79.14-1.56.38-2.29V6.62H1.29A12 12 0 0 0 0 12c0 1.94.46 3.77 1.29 5.38l3.99-3.09z" />
-                  <path fill="#EA4335" d="M12 4.75c1.77 0 3.35.61 4.6 1.8l3.45-3.45C17.95 1.19 15.24 0 12 0A12 12 0 0 0 1.29 6.62l3.99 3.09c.95-2.85 3.6-4.96 6.72-4.96z" />
-                </svg>
-                <span>Google 계정으로 로그인 (클라우드 자동 저장)</span>
-              </button>
-              <div className="entry-member-actions">
-                <button id="btn-entry-member-login" className="primary-btn entry-login-toggle-btn" type="button">
-                  휴대폰 번호 로그인
-                </button>
-                <button id="btn-entry-member-signup" className="primary-btn entry-signup-btn" type="button">
-                  휴대폰 회원가입
-                </button>
-              </div>
-
-              {/* 기존 회원 휴대폰 번호 로그인 폼 */}
-              <div id="entry-login-box" className="entry-login-box hidden">
-                <div className="phone-input-row">
-                  <input id="login-phone" type="tel" maxLength={13} placeholder="가입한 휴대폰 번호 (010-1234-5678)" />
-                  <button id="btn-login-send-otp" className="small-action-btn" type="button">인증번호</button>
-                </div>
-                <div id="login-otp-area" className="hidden">
-                  <div id="login-otp-preview" className="otp-preview-pill hidden" />
-                  <div className="phone-input-row">
-                    <input id="login-otp" type="text" inputMode="numeric" maxLength={6} placeholder="인증번호 6자리 입력" />
-                    <button id="btn-login-verify" className="small-action-btn confirm" type="button">로그인</button>
-                  </div>
-                </div>
-                <div id="login-phone-status" className="verify-status-msg hidden" />
-              </div>
-            </div>
-
-            <div className="entry-divider"><span>또는</span></div>
+          {/* 구글 계정 로그인 / 비회원 접속 */}
+          <div id="entry-choice-grid" className="entry-choice-col entry-choice-simple">
+            <button id="btn-entry-google-login" className="google-auth-btn entry-google-main" type="button">
+              <svg className="google-auth-icon" viewBox="0 0 24 24" aria-hidden="true">
+                <path fill="#4285F4" d="M23.49 12.27c0-.79-.07-1.54-.19-2.27H12v4.51h6.47a5.53 5.53 0 0 1-2.4 3.63v3h3.88c2.27-2.09 3.54-5.17 3.54-8.87z" />
+                <path fill="#34A853" d="M12 24c3.24 0 5.95-1.08 7.93-2.91l-3.88-3c-1.08.72-2.45 1.16-4.05 1.16-3.12 0-5.77-2.11-6.72-4.96H1.29v3.09A12 12 0 0 0 12 24z" />
+                <path fill="#FBBC05" d="M5.28 14.29A7.22 7.22 0 0 1 4.9 12c0-.79.14-1.56.38-2.29V6.62H1.29A12 12 0 0 0 0 12c0 1.94.46 3.77 1.29 5.38l3.99-3.09z" />
+                <path fill="#EA4335" d="M12 4.75c1.77 0 3.35.61 4.6 1.8l3.45-3.45C17.95 1.19 15.24 0 12 0A12 12 0 0 0 1.29 6.62l3.99 3.09c.95-2.85 3.6-4.96 6.72-4.96z" />
+              </svg>
+              <span>구글 계정 로그인</span>
+            </button>
 
             <button id="btn-entry-guest" className="secondary-btn entry-guest-btn" type="button">
-              비회원 접속 (바로 광장 구경하기 · 사운드 ON)
+              비회원 접속
+            </button>
+          </div>
+
+          <div className="entry-admin-row">
+            <button id="btn-entry-admin-login" className="entry-admin-link" type="button">
+              관리자 로그인
             </button>
           </div>
         </div>
@@ -182,14 +177,16 @@ export default function App() {
                 <span>친구 목록 · 요청함</span>
                 <span id="btn-friends-badge" className="notif-count-badge inline hidden">0</span>
               </button>
-              <button id="btn-dm-list" className="menu-item-btn" type="button">1:1 대화목록</button>
+              <button id="btn-dm-list" className="menu-item-btn" type="button">
+                <span>1:1 대화목록</span>
+                <span id="btn-dm-list-badge" className="notif-count-badge inline hidden">0</span>
+              </button>
               <button id="btn-blocklist" className="menu-item-btn" type="button">차단 관리</button>
               <div className="menu-divider" />
               <div className="menu-group-label">편의 &amp; 화면</div>
               <button id="btn-camera" className="menu-item-btn" type="button">3인칭 시점</button>
               <button id="btn-snapshot" className="menu-item-btn" type="button">기념 스냅샷</button>
               <button id="btn-sound" className="menu-item-btn" type="button">사운드 ON</button>
-              <button id="btn-joystick-side-toggle" className="menu-item-btn" type="button">조이스틱: 오른쪽</button>
             </div>
           </div>
 
@@ -404,35 +401,14 @@ export default function App() {
         </div>
       </div>
 
-      {/* 회원가입 / 프로필 수정 모달 (휴대폰 본인인증 + 선택 대표사진 3장 AI 검수) */}
+      {/* 프로필 설정 / 수정 모달 (대표사진 3장 AI 검수 · 실시간 클라우드 저장) */}
       <div id="modal-signup" className="modal-backdrop hidden">
         <div className="modal-card signup-modal-card">
           <div className="signup-modal-head">
-            <h3 id="signup-title">런던 빌리지 회원가입</h3>
+            <h3 id="signup-title">내 프로필 수정</h3>
             <button id="btn-signup-close" className="modal-top-close-btn" type="button">닫기</button>
           </div>
           <form id="signup-form" className="signup-form signup-scroll-body">
-            {/* 휴대폰 본인인증 (1인 다중 아이디 방지) */}
-            <div id="signup-phone-section" className="phone-verify-box">
-              <div className="phone-verify-head">
-                <span>휴대폰 본인인증 (필수 · 1인 1계정)</span>
-                <span id="reg-phone-badge" className="phone-badge pending">미인증</span>
-              </div>
-              <div id="reg-phone-controls">
-                <div className="phone-input-row">
-                  <input id="reg-phone" type="tel" maxLength={13} placeholder="010-1234-5678" />
-                  <button id="btn-reg-send-otp" className="small-action-btn" type="button">인증번호 발송</button>
-                </div>
-                <div id="reg-otp-row" className="hidden">
-                  <div id="reg-otp-preview" className="otp-preview-pill hidden" />
-                  <div className="phone-input-row">
-                    <input id="reg-otp" type="text" inputMode="numeric" maxLength={6} placeholder="인증번호 6자리 입력" />
-                    <button id="btn-reg-verify-otp" className="small-action-btn confirm" type="button">인증 확인</button>
-                  </div>
-                </div>
-              </div>
-              <div id="reg-phone-status" className="verify-status-msg hidden" />
-            </div>
 
             <label>
               닉네임
@@ -511,14 +487,14 @@ export default function App() {
         </div>
       </div>
 
-      {/* 기존 회원 로그인 모달 (비회원 접속 중 로그인 전환용) */}
+      {/* 회원 로그인 모달 (구글 계정 로그인 / 관리자 로그인) */}
       <div id="modal-login" className="modal-backdrop hidden">
         <div className="modal-card">
           <div className="signup-modal-head">
-            <h3>회원 로그인</h3>
+            <h3>PLAY GROUND 로그인</h3>
             <button id="btn-modal-login-close" className="modal-top-close-btn" type="button">닫기</button>
           </div>
-          <p className="modal-sub">Google 클라우드 계정 또는 가입하신 휴대폰 번호로 바로 회원 전환하세요.</p>
+          <p className="modal-sub">구글 계정으로 로그인하면 코인·스타일·프로필·친구가 실시간으로 저장됩니다.</p>
           <button id="btn-modal-google-login" className="google-auth-btn modal-google-btn" type="button">
             <svg className="google-auth-icon" viewBox="0 0 24 24" aria-hidden="true">
               <path fill="#4285F4" d="M23.49 12.27c0-.79-.07-1.54-.19-2.27H12v4.51h6.47a5.53 5.53 0 0 1-2.4 3.63v3h3.88c2.27-2.09 3.54-5.17 3.54-8.87z" />
@@ -526,26 +502,41 @@ export default function App() {
               <path fill="#FBBC05" d="M5.28 14.29A7.22 7.22 0 0 1 4.9 12c0-.79.14-1.56.38-2.29V6.62H1.29A12 12 0 0 0 0 12c0 1.94.46 3.77 1.29 5.38l3.99-3.09z" />
               <path fill="#EA4335" d="M12 4.75c1.77 0 3.35.61 4.6 1.8l3.45-3.45C17.95 1.19 15.24 0 12 0A12 12 0 0 0 1.29 6.62l3.99 3.09c.95-2.85 3.6-4.96 6.72-4.96z" />
             </svg>
-            <span>Google 계정으로 바로 로그인</span>
+            <span>구글 계정 로그인</span>
           </button>
-          <div className="modal-or-divider"><span>또는 휴대폰 번호 로그인</span></div>
-          <div className="phone-verify-box">
-            <div className="phone-input-row">
-              <input id="modal-login-phone" type="tel" maxLength={13} placeholder="가입한 휴대폰 번호 (010-1234-5678)" />
-              <button id="btn-modal-login-send" className="small-action-btn" type="button">인증번호</button>
-            </div>
-            <div id="modal-login-otp-area" className="hidden">
-              <div id="modal-login-otp-preview" className="otp-preview-pill hidden" />
-              <div className="phone-input-row">
-                <input id="modal-login-otp" type="text" inputMode="numeric" maxLength={6} placeholder="인증번호 6자리 입력" />
-                <button id="btn-modal-login-verify" className="small-action-btn confirm" type="button">로그인</button>
-              </div>
-            </div>
-            <div id="modal-login-status" className="verify-status-msg hidden" />
+          <div className="entry-admin-row">
+            <button id="btn-modal-open-admin" className="entry-admin-link" type="button">
+              관리자 로그인
+            </button>
           </div>
-          <div className="modal-actions">
-            <button id="btn-modal-login-to-signup" className="primary-btn" type="button">신규 회원가입</button>
+        </div>
+      </div>
+
+      {/* 관리자 전용 로그인 모달 */}
+      <div id="modal-admin-login" className="modal-backdrop hidden">
+        <div className="modal-card admin-modal-card">
+          <div className="signup-modal-head">
+            <h3 id="admin-modal-title">관리자 로그인</h3>
+            <button id="btn-admin-login-close" className="modal-top-close-btn" type="button">닫기</button>
           </div>
+          <p id="admin-modal-desc" className="modal-sub">
+            관리자 전용 비밀번호를 입력해 마스터 권한(코인 무제한 · 게임 무제한 · 닉네임 '관리자')으로 접속합니다.
+          </p>
+          <form id="admin-login-form" className="admin-login-form">
+            <input
+              id="admin-passcode-input"
+              className="full-input"
+              type="password"
+              maxLength={64}
+              autoComplete="current-password"
+              placeholder="관리자 비밀번호 입력 (8자 이상)"
+              required
+            />
+            <div id="admin-login-status" className="verify-status-msg hidden" />
+            <div className="modal-actions">
+              <button id="btn-admin-login-submit" className="primary-btn" type="submit">관리자 접속</button>
+            </div>
+          </form>
         </div>
       </div>
 
@@ -755,9 +746,9 @@ export default function App() {
             <section className="guide-sec">
               <h4>코인 시스템 &amp; 잠수 방지 안내</h4>
               <ul className="guide-list">
-                <li><b>첫 회원가입 보너스</b>: 휴대폰 본인인증 완료 시 <b>5,000 C</b> 즉시 지급</li>
+                <li><b>첫 회원가입 보너스</b>: 구글 계정 첫 로그인 시 <b>5,000 C</b> 즉시 지급 및 실시간 클라우드 저장</li>
                 <li><b>실시간 접속 적립</b>: 회원 접속 중 <b>1초당 +1 C</b> 적립 (일일 상한 <b>15,000 C</b>)</li>
-                <li><b>1:1 대화</b>: 신규 상대와 첫 대화 성사 시 신청자 <b>500 C</b> 최초 1회 차감 (이후 영구 무료)</li>
+                <li><b>1:1 대화</b>: 친구는 수락 없이 즉시 무료 대화 가능 · 비친구는 상대방 수락 시 최초 1회 <b>500 C</b> 차감</li>
                 <li><b>부정 적립 방지</b>: 백그라운드 탭 3분 이상 시 적립 일시정지 · <b>30분 무응답 시 자동 퇴장</b></li>
                 <li><b>비회원 제한</b>: 비회원은 코인 적립·충전 및 유료 기능 결제가 불가능합니다</li>
               </ul>
@@ -774,8 +765,8 @@ export default function App() {
             <section className="guide-sec guide-pc-only">
               <h4>상호작용 &amp; 차량 · VIP 테이블 단축키 (PC)</h4>
               <ul className="guide-list">
-                <li><span className="guide-kbd">E</span> 건물 입장/퇴장 · 벤치 착석 · <b>내 차량 / 허락받은 차량</b> 탑승·하차 · VIP 테이블 주문/착석</li>
-                <li><span className="guide-kbd">G</span> <b>타인 차량 / VIP 테이블 근처</b>에서 합석·탑승 요청 / <b>주인</b>은 요청 승낙</li>
+                <li><span className="guide-kbd">E</span> 건물 입장/퇴장 · 벤치 착석(최대 2인) · <b>내 차량 / 허락받은 차량</b> 탑승·하차 · VIP 테이블 주문/착석</li>
+                <li><span className="guide-kbd">G</span> <b>타인 차량 / VIP 테이블 근처</b>에서 합석·탑승 요청 / <b>주인</b>은 수락·거절</li>
                 <li><span className="guide-kbd">R</span> 가까이 있는 사람 프로필 보기 (캐릭터를 직접 클릭해도 열람 가능)</li>
                 <li><span className="guide-kbd">B</span> 클럽 VIP 테이블 구매자 전용 <b>대형 LED 전광판 글쓰기</b> (옵션별 횟수 제공)</li>
                 <li><span className="guide-kbd">Q</span> 내 VIP 테이블에서 추가 샴페인 패키지 주문</li>
@@ -799,7 +790,7 @@ export default function App() {
                 <li><b>주간 랭킹 게시판</b>: 뺨 때리기 · 최장 활동왕 · 인기스타 TOP 10 주간 코인 보상</li>
                 <li><b>CLUB PULSE</b>: 1F/2F 아일랜드 EDM 라이브 라운지 · 대중형 VIP 테이블 (100,000 C~)</li>
                 <li><b>CLUB NOIR</b>: 360° 중앙 디제이 부스 &amp; 대형 LED 전광판 별빛 라운지</li>
-                <li><b>SLAP ARENA &amp; ARM ARENA</b>: 뺨 때리기 &amp; 팔씨름 챔피언십 경기장 (PvP · 친구 초대 · NPC 대전)</li>
+                <li><b>SLAP ARENA &amp; ARM ARENA</b>: 실제 유저 PvP &amp; 친구 초대 챔피언십 경기장</li>
                 <li><b>호수 낚시터 &amp; 물고기 교환소</b>: 남서쪽 호수 부두에서 SPACE 연타로 18종 물고기 낚시 (24시간 최대 10마리 포획 · 코인 교환)</li>
               </ul>
             </section>
@@ -880,7 +871,7 @@ export default function App() {
             </div>
             <div className="slap-info-row">
               <span>승리 보상 (일일 최대 10회)</span>
-              <strong>PvP +600 C · 챔피언 NPC +300 C</strong>
+              <strong>실제 유저 PvP +600 C</strong>
             </div>
             <div className="slap-info-row">
               <span>현재 실제 유저 매칭 대기</span>
@@ -896,9 +887,6 @@ export default function App() {
           <div className="slap-lobby-actions">
             <button id="btn-slap-queue-pvp" className="primary-btn slap-pvp-btn" type="button">
               실제 유저 대전 매칭 신청 (승리 +600 C)
-            </button>
-            <button id="btn-slap-start-npc" className="secondary-btn slap-npc-btn" type="button">
-              챔피언 NPC 바로 대전 시작 (승리 +300 C)
             </button>
           </div>
 
@@ -1087,7 +1075,7 @@ export default function App() {
             </div>
             <div className="slap-info-row">
               <span>승리 코인 보상 (일일 최대 10회)</span>
-              <strong>PvP +600 C · NPC 최대 +420 C</strong>
+              <strong>실제 유저 PvP +600 C</strong>
             </div>
             <div className="slap-info-row">
               <span>현재 실제 유저 매칭 대기</span>
@@ -1103,24 +1091,6 @@ export default function App() {
             <button id="btn-arm-queue-pvp" className="primary-btn arm-pvp-btn" type="button">
               실제 유저 팔씨름 매칭 신청 (승리 +600 C)
             </button>
-          </div>
-
-          <div className="arm-npc-tier-section">
-            <div className="arm-npc-head">NPC 바로 대전 (난이도 선택)</div>
-            <div className="arm-npc-grid">
-              <button id="btn-arm-npc-rookie" className="arm-npc-btn rookie" type="button">
-                <strong>초급 AI · 민수</strong>
-                <span>승리 +180 C</span>
-              </button>
-              <button id="btn-arm-npc-pro" className="arm-npc-btn pro" type="button">
-                <strong>중급 AI · 태훈</strong>
-                <span>승리 +280 C</span>
-              </button>
-              <button id="btn-arm-npc-champion" className="arm-npc-btn champion" type="button">
-                <strong>챔피언 AI · 브루노</strong>
-                <span>승리 +420 C</span>
-              </button>
-            </div>
           </div>
 
           <div className="slap-invite-section">

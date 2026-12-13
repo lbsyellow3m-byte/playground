@@ -74,17 +74,10 @@ function getAiClient(): GoogleGenAI | null {
 }
 
 // ==========================================
-// 1. Phone Verification & 1-Phone-1-Account Registry
+// 1. Nickname Registry, Profanity/Admin Guard & Admin Session Auth
 // ==========================================
-interface OtpSession {
-  codeHash: string;
-  expiresAt: number;
-  attempts: number;
-}
-
-const otpStore = new Map<string, OtpSession>();
-const registeredPhoneHashes = new Set<string>();
-const verifiedTokens = new Map<string, { phoneHash: string; expiresAt: number }>();
+const ADMIN_EMAIL = 'kwldms0307@gmail.com';
+const ADMIN_NICKNAME = '관리자';
 
 interface NickOwner {
   phoneHash?: string;
@@ -92,55 +85,250 @@ interface NickOwner {
 }
 const registeredNicknames = new Map<string, NickOwner>();
 
-function normalizePhone(raw: string): string {
-  return String(raw || '').replace(/\D/g, '');
-}
-
-function isValidKoreanMobile(digits: string): boolean {
-  return /^01[016789]\d{7,8}$/.test(digits);
-}
-
-function hashValue(val: string): string {
-  return crypto.createHash('sha256').update(val).digest('hex');
-}
-
 function normalizeNickKey(raw: string): string {
   return String(raw || '').trim().replace(/\s+/g, ' ').toLowerCase();
 }
 
 const SERVER_BAD_WORDS = [
-  // Sexual / explicit / NSFW / escort
-  '섹스', '쎅스', '쎅', '섹파', '색파', '섹트', '섹시녀', '야동', '야사', '야설', '야짤',
-  '변태', '보지', '자지', '부랄', '불알', '고추빨', '유두', '꼭지', '젖꼭지', '가슴만',
-  '팬티', '노브라', '노팬티', '몸캠', '원나잇', '조건만남', '성매매', '출장안마', '안마방',
-  '오피녀', '룸싸롱', '포르노', '에로', '자위', '딸딸이', '오르가즘', '강간', '성폭행',
-  '몰카', '성기', '음경', '음부', '항문', '애무', '삽입', '정액', '사정', '페티쉬',
-  'ㅅㅅ', 'ㅆㅅ', 'ㅈㅈ', 'ㅂㅈ', 'ㅇㄷ', 'ㅁㅋ', 'ㅈㄱㅁㄴ',
+  // Sexual / explicit / NSFW / escort / obscene
+  '섹스', '쎅스', '쎅', '섹파', '색파', '섹트', '섹시녀', '섹남', '섹녀', '야동', '야사', '야설', '야짤',
+  '변태', '보지', '자지', '부랄', '불알', '고추빨', '유두', '꼭지', '젖꼭지', '가슴만', '유방', '음란',
+  '팬티', '노브라', '노팬티', '몸캠', '원나잇', '조건만남', '조건녀', '성매매', '출장안마', '안마방',
+  '오피녀', '오피걸', '룸싸롱', '포르노', '에로', '자위', '딸딸이', '딸치', '오르가즘', '강간', '성폭행',
+  '성추행', '몰카', '성기', '음경', '음부', '항문', '애무', '삽입', '정액', '사정', '페티쉬', '스폰',
+  '성관계', '성교', '잠자리', '모텔가', '벗방', '알몸', '나체', '누드', '후장', '콘돔', '질내', '구강성교',
+  '펠라', '오랄', '쓰리썸', '강제추행', '야한', '꼴린', '꼴려', '발기', '흥분', '신음', '음탕',
+  'ㅅㅅ', 'ㅆㅅ', 'ㅈㅈ', 'ㅂㅈ', 'ㅇㄷ', 'ㅁㅋ', 'ㅈㄱㅁㄴ', 'ㅇㄴㅇ', 'ㅅㅁㅁ',
   // Korean profanity / slurs / harassment
-  '씨발', '시발', '씨팔', '시팔', '씨바', '시바', '씨빨', '시빨', '씨벌', '시벌', '쒸발',
-  '병신', '빙신', '븅신', '등신', '개새끼', '개색기', '개세끼', '개색끼', '개년', '개놈',
-  '미친년', '미친놈', '창녀', '창년', '걸레년', '걸레', '보슬', '느금마', '느개비',
-  '니애미', '니애비', '애미뒤', '애비뒤', '호로새끼', '쌍년', '쌍놈', '꺼져', '닥쳐',
-  '뒤져', '뒈져', '좆', '존나', '졸라', '지랄', '염병', '옘병', '개지랄', '새끼', '쉐끼',
-  '씹새', '씹년', '씹놈', '씹덕', '썅', '뻐큐', '엿먹어', '개같', '후레자식', '또라이',
-  'ㅅㅂ', 'ㅆㅂ', 'ㅂㅅ', 'ㅈㄹ', 'ㄱㅅㄲ', 'ㄴㄱㅁ', 'ㅁㅊ', 'ㅈㄴ', 'ㅗ',
+  '씨발', '시발', '씨팔', '시팔', '씨바', '시바', '씨빨', '시빨', '씨벌', '시벌', '쒸발', '씌발', '시bal',
+  '병신', '빙신', '븅신', '등신', '뵹신', '병싄', '개새끼', '개색기', '개세끼', '개색끼', '개새기', '개년', '개놈',
+  '미친년', '미친놈', '미친새끼', '창녀', '창년', '창남', '걸레년', '걸레', '보슬', '느금마', '느금', '느개비',
+  '니애미', '니애비', '애미뒤', '애비뒤', '애미없', '애비없', '호로새끼', '호로자식', '쌍년', '쌍놈', '꺼져', '닥쳐',
+  '뒤져', '뒈져', '디져', '죽어라', '자살해', '좆', '존나', '졸라', '존만', '지랄', '염병', '옘병', '개지랄',
+  '새끼', '쉐끼', '쉨', '씹새', '씹년', '씹놈', '씹덕', '씹창', '썅', '뻐큐', '엿먹어', '개같', '후레자식',
+  '또라이', '돌아이', '정신병자', '장애인새끼', '한남충', '김치녀', '틀딱', '급식충', '맘충', '쓰레기새끼',
+  'ㅅㅂ', 'ㅆㅂ', 'ㅂㅅ', 'ㅈㄹ', 'ㄱㅅㄲ', 'ㄴㄱㅁ', 'ㅁㅊ', 'ㅈㄴ', 'ㅗ', 'ㄲㅈ', 'ㄷㅊ', 'ㅅㄲ', 'ㅄ', 'ㅈㄲ',
   // English profanity / sexual / explicit
-  'fuck', 'fuk', 'fck', 'fuq', 'shit', 'bitch', 'btch', 'dick', 'cock', 'pussy', 'cunt',
-  'porn', 'porno', 'sex', 'nude', 'naked', 'boob', 'tits', 'titty', 'asshole', 'whore',
-  'slut', 'rape', 'milf', 'bdsm', 'hentai', 'blowjob', 'handjob', 'cum', 'jizz', 'dildo',
-  'vibrator', 'onlyfans', 'fetish', 'erotic', 'penis', 'vagina', 'anal', 'orgasm', 'nsfw',
-  'motherfucker', 'mfker', 'bastard', 'nigger', 'nigga', 'faggot', 'retard',
+  'fuck', 'fuk', 'fck', 'fuq', 'phuck', 'shit', 'sh1t', 'bitch', 'btch', 'dick', 'd1ck', 'cock', 'pussy', 'cunt',
+  'porn', 'porno', 'sex', 'sexx', 'nude', 'naked', 'boob', 'tits', 'titty', 'asshole', 'whore', 'hooker',
+  'slut', 'rape', 'milf', 'bdsm', 'hentai', 'blowjob', 'handjob', 'cum', 'jizz', 'dildo', 'escort',
+  'vibrator', 'onlyfans', 'fetish', 'erotic', 'penis', 'vagina', 'anal', 'orgasm', 'nsfw', 'horny', 'xxx',
+  'motherfucker', 'mfker', 'bastard', 'nigger', 'nigga', 'faggot', 'retard', 'crap', 'suckmy', 'deepthroat',
 ];
 
+const SERVER_LEET_MAP: Record<string, string> = {
+  '0': 'o',
+  '1': 'i',
+  '3': 'e',
+  '4': 'a',
+  '5': 's',
+  '7': 't',
+  '@': 'a',
+  '$': 's',
+  '!': 'i',
+};
+
 function hasServerBadWord(text: string): boolean {
-  const raw = String(text || '').toLowerCase();
-  const stripped = raw.replace(/[\s\-_.,~!@#$%^&*()+=[\]{}|\\;:'"<>/?`·•\u200b-\u200d\ufeff]/g, '');
+  const raw = String(text || '').toLowerCase().normalize('NFKC');
+  const stripped = raw.replace(/[\s\-_.,~!@#$%^&*()+=[\]{}|\\;:'"<>/?`·•★☆♥♡※\u200b-\u200f\ufeff]/g, '');
   const collapsed = stripped.replace(/(.)\1{2,}/g, '$1$1');
+  const singleCollapsed = stripped.replace(/(.)\1+/g, '$1');
   const alphaNumStripped = stripped.replace(/[0-9]/g, '');
-  return SERVER_BAD_WORDS.some(
-    (w) => stripped.includes(w) || collapsed.includes(w) || (w.length >= 2 && alphaNumStripped.includes(w))
-  );
+  const leetDecoded = raw
+    .replace(/[013457@$!]/g, (ch) => SERVER_LEET_MAP[ch] || ch)
+    .replace(/[^a-z가-힣ㄱ-ㅎㅏ-ㅣ]/g, '');
+  const leetSingle = leetDecoded.replace(/(.)\1+/g, '$1');
+  return SERVER_BAD_WORDS.some((w) => {
+    if (stripped.includes(w) || collapsed.includes(w)) return true;
+    if (w.length >= 2 && (alphaNumStripped.includes(w) || leetDecoded.includes(w))) return true;
+    if (w.length >= 3 && (singleCollapsed.includes(w) || leetSingle.includes(w))) return true;
+    return false;
+  });
 }
+
+const RESERVED_ADMIN_PATTERNS = [
+  '관리자',
+  '운영자',
+  '어드민',
+  '마스터',
+  '매니저',
+  '총괄',
+  'admin',
+  'administrator',
+  'moderator',
+  'superadmin',
+  'sysop',
+  'gamemaster',
+];
+
+function isServerReservedAdminNickname(name: string, allowAdmin = false): boolean {
+  if (allowAdmin) return false;
+  const cleaned = String(name || '')
+    .toLowerCase()
+    .normalize('NFKC')
+    .replace(/[\s\-_.,~!@#$%^&*()+=[\]{}|\\;:'"<>/?`·•0-9\u200b-\u200f\ufeff]/g, '');
+  if (!cleaned) return false;
+  if (cleaned === 'gm' || cleaned === 'master') return true;
+  return RESERVED_ADMIN_PATTERNS.some((p) => cleaned.includes(p));
+}
+
+// Server-side Admin Passcode & Session Store (no hardcoded passwords!)
+let claimedAdminHash: { salt: string; derivedHex: string } | null = null;
+const adminSessionTokens = new Map<string, { issuedAt: number; expiresAt: number; source: 'passcode' | 'google' }>();
+const ADMIN_SESSION_TTL_MS = 12 * 60 * 60 * 1000;
+
+function getFirebaseWebApiKey(): string {
+  try {
+    const cfgPath = path.resolve(process.cwd(), 'firebase-applet-config.json');
+    if (fs.existsSync(cfgPath)) {
+      const parsed = JSON.parse(fs.readFileSync(cfgPath, 'utf8')) as { apiKey?: string };
+      if (typeof parsed.apiKey === 'string') return parsed.apiKey;
+    }
+  } catch {
+    /* ignore */
+  }
+  return '';
+}
+
+function hashAdminPasscode(passcode: string, saltHex: string): string {
+  return crypto.scryptSync(passcode, saltHex, 32).toString('hex');
+}
+
+function verifyAdminPasscode(candidate: string): boolean {
+  const envPass = (process.env.ADMIN_PASSCODE || '').trim();
+  if (envPass) {
+    const a = crypto.createHash('sha256').update(candidate).digest();
+    const b = crypto.createHash('sha256').update(envPass).digest();
+    return crypto.timingSafeEqual(a, b);
+  }
+  if (!claimedAdminHash) return false;
+  const derived = hashAdminPasscode(candidate, claimedAdminHash.salt);
+  const a = Buffer.from(derived, 'hex');
+  const b = Buffer.from(claimedAdminHash.derivedHex, 'hex');
+  return a.length === b.length && crypto.timingSafeEqual(a, b);
+}
+
+function issueAdminToken(source: 'passcode' | 'google'): string {
+  const now = Date.now();
+  for (const [k, v] of adminSessionTokens) {
+    if (v.expiresAt <= now) adminSessionTokens.delete(k);
+  }
+  const token = crypto.randomBytes(32).toString('hex');
+  adminSessionTokens.set(token, { issuedAt: now, expiresAt: now + ADMIN_SESSION_TTL_MS, source });
+  return token;
+}
+
+function isValidAdminToken(token: string | undefined | null): boolean {
+  if (!token || typeof token !== 'string') return false;
+  const rec = adminSessionTokens.get(token);
+  if (!rec) return false;
+  if (Date.now() > rec.expiresAt) {
+    adminSessionTokens.delete(token);
+    return false;
+  }
+  return true;
+}
+
+function extractBearerToken(req: express.Request): string {
+  const auth = req.headers.authorization || '';
+  if (auth.startsWith('Bearer ')) return auth.slice(7).trim();
+  return '';
+}
+
+app.get('/api/admin/status', (_req, res) => {
+  const envManaged = Boolean((process.env.ADMIN_PASSCODE || '').trim());
+  res.json({
+    ok: true,
+    configured: envManaged || Boolean(claimedAdminHash),
+    envManaged,
+  });
+});
+
+app.post('/api/admin/setup', (req, res) => {
+  if (!checkRateLimit('admin_setup', getClientIp(req), 8, 10 * 60 * 1000)) {
+    res.status(429).json({ ok: false, error: '요청이 너무 많습니다. 잠시 후 다시 시도해주세요.' });
+    return;
+  }
+  const envManaged = Boolean((process.env.ADMIN_PASSCODE || '').trim());
+  if (envManaged || claimedAdminHash) {
+    res.status(409).json({ ok: false, error: '이미 관리자 비밀번호가 설정되어 있습니다. 관리자 로그인을 이용해주세요.' });
+    return;
+  }
+  const passcode = typeof req.body?.passcode === 'string' ? req.body.passcode.trim() : '';
+  if (passcode.length < 6 || passcode.length > 64) {
+    res.status(400).json({ ok: false, error: '관리자 비밀번호는 6~64자로 설정해주세요.' });
+    return;
+  }
+  const salt = crypto.randomBytes(16).toString('hex');
+  claimedAdminHash = { salt, derivedHex: hashAdminPasscode(passcode, salt) };
+  const token = issueAdminToken('passcode');
+  res.json({ ok: true, token, nickname: ADMIN_NICKNAME });
+});
+
+app.post('/api/admin/login', (req, res) => {
+  if (!checkRateLimit('admin_login', getClientIp(req), 10, 10 * 60 * 1000)) {
+    res.status(429).json({ ok: false, error: '로그인 시도가 너무 많습니다. 잠시 후 다시 시도해주세요.' });
+    return;
+  }
+  const envManaged = Boolean((process.env.ADMIN_PASSCODE || '').trim());
+  if (!envManaged && !claimedAdminHash) {
+    res.status(400).json({ ok: false, needsSetup: true, error: '관리자 비밀번호를 먼저 설정해주세요.' });
+    return;
+  }
+  const passcode = typeof req.body?.passcode === 'string' ? req.body.passcode.trim() : '';
+  if (!passcode || !verifyAdminPasscode(passcode)) {
+    res.status(401).json({ ok: false, error: '관리자 비밀번호가 올바르지 않습니다.' });
+    return;
+  }
+  const token = issueAdminToken('passcode');
+  res.json({ ok: true, token, nickname: ADMIN_NICKNAME });
+});
+
+app.post('/api/admin/google-session', async (req, res) => {
+  if (!checkRateLimit('admin_google', getClientIp(req), 20, 5 * 60 * 1000)) {
+    res.status(429).json({ ok: false, error: '요청이 너무 많습니다.' });
+    return;
+  }
+  const idToken = typeof req.body?.idToken === 'string' ? req.body.idToken.trim() : '';
+  const apiKey = getFirebaseWebApiKey();
+  if (!idToken || !apiKey) {
+    res.status(400).json({ ok: false, isAdmin: false });
+    return;
+  }
+  try {
+    const verifyRes = await fetch(
+      `https://identitytoolkit.googleapis.com/v1/accounts:lookup?key=${encodeURIComponent(apiKey)}`,
+      {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ idToken }),
+      }
+    );
+    if (!verifyRes.ok) {
+      res.status(401).json({ ok: false, isAdmin: false });
+      return;
+    }
+    const verifyJson = (await verifyRes.json()) as {
+      users?: Array<{ email?: string; emailVerified?: boolean }>;
+    };
+    const u = verifyJson.users?.[0];
+    const email = (u?.email || '').trim().toLowerCase();
+    if (u?.emailVerified && email === ADMIN_EMAIL) {
+      const token = issueAdminToken('google');
+      res.json({ ok: true, isAdmin: true, token, nickname: ADMIN_NICKNAME });
+      return;
+    }
+    res.json({ ok: true, isAdmin: false });
+  } catch {
+    res.status(500).json({ ok: false, isAdmin: false });
+  }
+});
+
+app.post('/api/admin/logout', (req, res) => {
+  const tok = extractBearerToken(req);
+  if (tok) adminSessionTokens.delete(tok);
+  res.json({ ok: true });
+});
 
 function isNicknameTaken(rawNick: string, owner?: NickOwner): boolean {
   const key = normalizeNickKey(rawNick);
@@ -163,111 +351,18 @@ function isNicknameTaken(rawNick: string, owner?: NickOwner): boolean {
   return false;
 }
 
-app.post('/api/auth/phone/send', (req, res) => {
-  if (!checkRateLimit('phone_send', getClientIp(req), 6, 5 * 60 * 1000)) {
-    res.status(429).json({ ok: false, error: '인증번호 요청이 너무 많습니다. 잠시 후 다시 시도해주세요.' });
-    return;
-  }
-  const rawPhone = typeof req.body?.phone === 'string' ? req.body.phone : '';
-  const mode = req.body?.mode === 'login' ? 'login' : 'signup';
-  const digits = normalizePhone(rawPhone);
-
-  if (!isValidKoreanMobile(digits)) {
-    res.status(400).json({ ok: false, error: '올바른 휴대폰 번호(예: 010-1234-5678)를 입력해주세요.' });
-    return;
-  }
-
-  const phoneHash = hashValue(digits);
-  if (mode === 'signup' && registeredPhoneHashes.has(phoneHash)) {
-    res.status(409).json({
-      ok: false,
-      alreadyRegistered: true,
-      error: '이미 가입된 휴대폰 번호입니다. 1인 1계정 정책으로 중복 가입이 불가합니다.',
-    });
-    return;
-  }
-
-  const code = String(crypto.randomInt(100000, 1000000));
-  otpStore.set(phoneHash, {
-    codeHash: hashValue(`${phoneHash}:${code}`),
-    expiresAt: Date.now() + 3 * 60 * 1000,
-    attempts: 0,
-  });
-
-  res.json({
-    ok: true,
-    expiresInSec: 180,
-    previewCode: code,
-    message: '인증번호 6자리가 발송되었습니다.',
-  });
-});
-
-app.post('/api/auth/phone/verify', (req, res) => {
-  const rawPhone = typeof req.body?.phone === 'string' ? req.body.phone : '';
-  const rawCode = typeof req.body?.code === 'string' ? req.body.code.trim() : '';
-  const mode = req.body?.mode === 'login' ? 'login' : 'signup';
-  const digits = normalizePhone(rawPhone);
-
-  if (!isValidKoreanMobile(digits) || !/^\d{6}$/.test(rawCode)) {
-    res.status(400).json({ ok: false, error: '휴대폰 번호와 6자리 인증번호를 정확히 입력해주세요.' });
-    return;
-  }
-
-  const phoneHash = hashValue(digits);
-  const entry = otpStore.get(phoneHash);
-  if (!entry) {
-    res.status(400).json({ ok: false, error: '인증번호를 먼저 발송해주세요.' });
-    return;
-  }
-  if (Date.now() > entry.expiresAt) {
-    otpStore.delete(phoneHash);
-    res.status(400).json({ ok: false, error: '인증번호가 만료되었습니다. 다시 발송해주세요.' });
-    return;
-  }
-  if (entry.attempts >= 5) {
-    otpStore.delete(phoneHash);
-    res.status(429).json({ ok: false, error: '인증 시도 횟수를 초과했습니다. 새 인증번호를 발송해주세요.' });
-    return;
-  }
-
-  entry.attempts += 1;
-  const expected = hashValue(`${phoneHash}:${rawCode}`);
-  if (
-    expected.length !== entry.codeHash.length ||
-    !crypto.timingSafeEqual(Buffer.from(expected), Buffer.from(entry.codeHash))
-  ) {
-    res.status(400).json({ ok: false, error: '인증번호가 일치하지 않습니다.' });
-    return;
-  }
-
-  otpStore.delete(phoneHash);
-  if (mode === 'signup' && registeredPhoneHashes.has(phoneHash)) {
-    res.status(409).json({
-      ok: false,
-      alreadyRegistered: true,
-      error: '이미 가입된 휴대폰 번호입니다. 기존 계정으로 회원 접속해주세요.',
-    });
-    return;
-  }
-
-  const token = crypto.randomBytes(24).toString('hex');
-  verifiedTokens.set(token, { phoneHash, expiresAt: Date.now() + 15 * 60 * 1000 });
-
-  res.json({
-    ok: true,
-    phoneHash,
-    phoneToken: token,
-    alreadyRegistered: registeredPhoneHashes.has(phoneHash),
-  });
-});
-
 app.post('/api/auth/nickname/check', (req, res) => {
   const nickname = typeof req.body?.nickname === 'string' ? req.body.nickname.trim() : '';
   const currentPhoneHash = typeof req.body?.currentPhoneHash === 'string' ? req.body.currentPhoneHash : undefined;
   const currentUid = typeof req.body?.currentUid === 'string' ? req.body.currentUid : undefined;
+  const isAdminReq = isValidAdminToken(extractBearerToken(req));
 
   if (!nickname || nickname.length > 12) {
     res.status(400).json({ ok: false, available: false, error: '닉네임은 1~12자로 입력해주세요.' });
+    return;
+  }
+  if (isServerReservedAdminNickname(nickname, isAdminReq)) {
+    res.status(400).json({ ok: false, available: false, error: '관리자 전용 닉네임은 일반 사용자가 사용할 수 없습니다.' });
     return;
   }
   if (hasServerBadWord(nickname)) {
@@ -288,9 +383,14 @@ app.post('/api/auth/nickname/update', (req, res) => {
   const oldNickname = typeof req.body?.oldNickname === 'string' ? req.body.oldNickname.trim() : '';
   const phoneHash = typeof req.body?.phoneHash === 'string' && req.body.phoneHash ? req.body.phoneHash : undefined;
   const uid = typeof req.body?.uid === 'string' && req.body.uid ? req.body.uid : undefined;
+  const isAdminReq = isValidAdminToken(extractBearerToken(req));
 
   if (!newNickname || newNickname.length > 12) {
     res.status(400).json({ ok: false, error: '닉네임은 1~12자로 입력해주세요.' });
+    return;
+  }
+  if (isServerReservedAdminNickname(newNickname, isAdminReq)) {
+    res.status(400).json({ ok: false, error: '관리자 전용 닉네임은 일반 사용자가 사용할 수 없습니다.' });
     return;
   }
   if (hasServerBadWord(newNickname)) {
@@ -298,7 +398,7 @@ app.post('/api/auth/nickname/update', (req, res) => {
     return;
   }
 
-  if (isNicknameTaken(newNickname, { phoneHash, uid })) {
+  if (!isAdminReq && isNicknameTaken(newNickname, { phoneHash, uid })) {
     res.status(409).json({
       ok: false,
       duplicateNickname: true,
@@ -320,50 +420,6 @@ app.post('/api/auth/nickname/update', (req, res) => {
   }
   registeredNicknames.set(newKey, { phoneHash, uid });
   res.json({ ok: true });
-});
-
-app.post('/api/auth/phone/register', (req, res) => {
-  const token = typeof req.body?.phoneToken === 'string' ? req.body.phoneToken : '';
-  const nickname = typeof req.body?.nickname === 'string' ? req.body.nickname.trim() : '';
-  const uid = typeof req.body?.uid === 'string' ? req.body.uid.trim() : undefined;
-  const rec = verifiedTokens.get(token);
-  if (!rec || Date.now() > rec.expiresAt) {
-    res.status(401).json({ ok: false, error: '휴대폰 본인인증이 만료되었거나 완료되지 않았습니다.' });
-    return;
-  }
-  if (registeredPhoneHashes.has(rec.phoneHash)) {
-    res.status(409).json({
-      ok: false,
-      alreadyRegistered: true,
-      error: '이미 등록된 휴대폰 번호입니다. 1인 1계정만 생성할 수 있습니다.',
-    });
-    return;
-  }
-  if (nickname) {
-    if (nickname.length > 12) {
-      res.status(400).json({ ok: false, duplicateNickname: true, error: '닉네임은 1~12자로 입력해주세요.' });
-      return;
-    }
-    if (hasServerBadWord(nickname)) {
-      res.status(400).json({ ok: false, duplicateNickname: true, error: '욕설 또는 선정적인 표현이 포함된 닉네임은 사용할 수 없습니다.' });
-      return;
-    }
-    if (isNicknameTaken(nickname, { phoneHash: rec.phoneHash, uid })) {
-      // Do NOT consume verifiedTokens so the user can pick another nickname without re-verifying OTP
-      res.status(409).json({
-        ok: false,
-        duplicateNickname: true,
-        error: '이미 사용 중인 닉네임입니다. 다른 닉네임을 입력해주세요.',
-      });
-      return;
-    }
-  }
-  registeredPhoneHashes.add(rec.phoneHash);
-  verifiedTokens.delete(token);
-  if (nickname) {
-    registeredNicknames.set(normalizeNickKey(nickname), { phoneHash: rec.phoneHash, uid });
-  }
-  res.json({ ok: true, phoneHash: rec.phoneHash });
 });
 
 // ==========================================
@@ -682,10 +738,12 @@ interface NetPlayerState {
   ridingVehId: string | null;
   style: Record<string, unknown> | null;
   profile: Record<string, unknown> | null;
+  isAdmin: boolean;
   dirty: boolean;
 }
 
 const MAX_CLUB_TABLE_SEATS = 4;
+const MAX_BENCH_SEATS = 2;
 
 interface ServerClubTable {
   village: VillageId;
@@ -700,9 +758,82 @@ interface ServerClubTable {
   approvedIds: string[];
 }
 
+interface ServerPlazaBench {
+  village: VillageId;
+  benchId: string;
+  seats: Array<{ playerId: string; name: string; seatIdx: number }>;
+}
+
+interface PendingDmRequest {
+  reqId: string;
+  fromPlayerId: string;
+  fromUid: string;
+  fromName: string;
+  fromProfile: Record<string, unknown>;
+  targetUid: string;
+  createdAt: number;
+}
+
 const connectedPlayers = new Map<string, NetPlayerState>();
 const worldVehicles = new Map<string, NetVehicleState>();
 const clubTablesState = new Map<string, ServerClubTable>();
+const plazaBenchesState = new Map<string, ServerPlazaBench>();
+const pendingRideRequests = new Map<string, { vehicleId: string; requesterId: string; ownerId: string; createdAt: number }>();
+const pendingDmRequests = new Map<string, PendingDmRequest>();
+const approvedDmPairs = new Set<string>();
+
+function dmPairKey(uidA: string, uidB: string): string {
+  const a = String(uidA || '').trim().toLowerCase();
+  const b = String(uidB || '').trim().toLowerCase();
+  return a < b ? `${a}|${b}` : `${b}|${a}`;
+}
+
+function findConnectedPlayersByUid(targetUid: string): NetPlayerState[] {
+  const key = String(targetUid || '').trim().toLowerCase();
+  if (!key) return [];
+  const out: NetPlayerState[] = [];
+  for (const p of connectedPlayers.values()) {
+    const pUid = typeof p.profile?.uid === 'string' ? p.profile.uid.trim().toLowerCase() : '';
+    if (pUid && pUid === key) out.push(p);
+  }
+  return out;
+}
+
+function plazaBenchKey(village: VillageId, benchId: string): string {
+  return `${village}:${benchId}`;
+}
+
+function getBenchesForVillage(village: VillageId) {
+  const out: Array<{ benchId: string; seats: Array<{ playerId: string; name: string; seatIdx: number }> }> = [];
+  for (const b of plazaBenchesState.values()) {
+    if (b.village === village && b.seats.length > 0) {
+      out.push({ benchId: b.benchId, seats: b.seats.map((s) => ({ ...s })) });
+    }
+  }
+  return out;
+}
+
+function broadcastPlazaBenches(village: VillageId) {
+  broadcastVillage(village, {
+    type: 'bench:sync',
+    benches: getBenchesForVillage(village),
+  });
+}
+
+function standPlayerFromAllBenches(playerId: string, village: VillageId): boolean {
+  let changed = false;
+  for (const [k, b] of Array.from(plazaBenchesState.entries())) {
+    if (b.village !== village) continue;
+    const before = b.seats.length;
+    b.seats = b.seats.filter((s) => s.playerId !== playerId);
+    if (b.seats.length !== before) {
+      changed = true;
+      if (b.seats.length === 0) plazaBenchesState.delete(k);
+    }
+  }
+  if (changed) broadcastPlazaBenches(village);
+  return changed;
+}
 
 function clubTableKey(village: VillageId, tableId: string): string {
   return `${village}:${tableId}`;
@@ -799,40 +930,12 @@ let activeWeekKey = getKstWeekInfo().weekKey;
 const weeklyStats = new Map<string, WeeklyMemberStats>();
 const dailyLikeLedger = new Set<string>();
 
-function seedBaselineRankings() {
-  const baseNames = [
-    '도윤', '지아', '현우', '하린', '로라', '서준', '민서', '태오', '수아', '건우',
-    '유진', '시우', '채원', '예준', '다은', '주원', '서윤', '지호', '하은', '은우',
-    '소율', '도현', '윤서', '준서', '지민', '연우', '아린', '시윤', '서연', '하준',
-    '예린', '우진', '채아', '선우', '수빈', '지환', '나은', '민재', '가은', '이준',
-    '유나', '승현', '다인', '현준', '세아', '태양', '소은', '준혁', '보민', '정우',
-  ];
-  for (let i = 0; i < baseNames.length; i++) {
-    const uid = `#${String(10421 + i * 1737).slice(0, 5)}`;
-    const slapWins = Math.max(1, 22 - Math.floor(i * 0.42) + ((i * 3) % 4));
-    const slapBestHit = Math.min(60, 42 + ((i * 7) % 18));
-    const activitySec = Math.max(1200, 28800 - i * 520 + ((i * 97) % 900));
-    const likes = Math.max(1, 38 - Math.floor(i * 0.72) + ((i * 5) % 4));
-    weeklyStats.set(uid, {
-      uid,
-      name: baseNames[i],
-      slapWins,
-      slapBestHit,
-      activitySec,
-      likes,
-      isReal: false,
-    });
-  }
-}
-seedBaselineRankings();
-
 function ensureCurrentWeek() {
   const info = getKstWeekInfo();
   if (info.weekKey !== activeWeekKey) {
     activeWeekKey = info.weekKey;
     weeklyStats.clear();
     dailyLikeLedger.clear();
-    seedBaselineRankings();
   }
   return info;
 }
@@ -1000,6 +1103,16 @@ function formatWaitDurationKorean(ms: number): string {
 }
 
 function sendFriendDuelLimit(p: NetPlayerState) {
+  if (p.isAdmin) {
+    sendJson(p.ws, {
+      type: 'slap:friend_limit',
+      used: 0,
+      max: 9999,
+      remaining: 9999,
+      nextResetMs: 0,
+    });
+    return;
+  }
   const st = getFriendDuelStatusByKey(getPlayerIdentityKey(p));
   sendJson(p.ws, {
     type: 'slap:friend_limit',
@@ -1011,6 +1124,10 @@ function sendFriendDuelLimit(p: NetPlayerState) {
 }
 
 function recordFriendDuel(p: NetPlayerState) {
+  if (p.isAdmin) {
+    sendFriendDuelLimit(p);
+    return;
+  }
   const key = getPlayerIdentityKey(p);
   const now = Date.now();
   const cutoff = now - FRIEND_DUEL_WINDOW_MS;
@@ -1324,6 +1441,16 @@ function getArmFriendDuelStatusByKey(key: string) {
 }
 
 function sendArmFriendDuelLimit(p: NetPlayerState) {
+  if (p.isAdmin) {
+    sendJson(p.ws, {
+      type: 'arm:friend_limit',
+      used: 0,
+      max: 9999,
+      remaining: 9999,
+      nextResetMs: 0,
+    });
+    return;
+  }
   const st = getArmFriendDuelStatusByKey(getPlayerIdentityKey(p));
   sendJson(p.ws, {
     type: 'arm:friend_limit',
@@ -1335,6 +1462,10 @@ function sendArmFriendDuelLimit(p: NetPlayerState) {
 }
 
 function recordArmFriendDuel(p: NetPlayerState) {
+  if (p.isAdmin) {
+    sendArmFriendDuelLimit(p);
+    return;
+  }
   const key = getPlayerIdentityKey(p);
   const now = Date.now();
   const cutoff = now - FRIEND_DUEL_WINDOW_MS;
@@ -1594,6 +1725,7 @@ function serializePlayerFull(p: NetPlayerState) {
     moving: p.moving,
     sitting: p.sitting,
     ridingVehId: p.ridingVehId,
+    isAdmin: p.isAdmin,
     style: p.style,
     profile: p.profile,
   };
@@ -1738,11 +1870,28 @@ setInterval(() => {
 
   const vehByVillage: Record<
     VillageId,
-    Array<{ id: string; x: number; z: number; ry: number; d: boolean; p: string | null }>
+    Array<{
+      id: string;
+      o: string;
+      on: string;
+      t: string;
+      c: string;
+      w: string;
+      x: number;
+      z: number;
+      ry: number;
+      d: boolean;
+      p: string | null;
+    }>
   > = { london: [], seoul: [], tokyo: [], zermatt: [] };
   for (const v of worldVehicles.values()) {
     vehByVillage[v.village].push({
       id: v.id,
+      o: v.ownerId,
+      on: v.ownerName,
+      t: v.type,
+      c: v.color,
+      w: v.wrap,
       x: Number(v.x.toFixed(2)),
       z: Number(v.z.toFixed(2)),
       ry: Number(v.ry.toFixed(3)),
@@ -1793,7 +1942,7 @@ async function startServer() {
   }
 
   const httpServer = http.createServer(app);
-  const wss = new WebSocketServer({ server: httpServer, path: '/ws', maxPayload: 64 * 1024 });
+  const wss = new WebSocketServer({ server: httpServer, path: '/ws', maxPayload: 512 * 1024 });
 
   wss.on('connection', (ws, req) => {
     // Honor requested village on reconnect so a transient WS drop never teleports a user to another village.
@@ -1825,7 +1974,7 @@ async function startServer() {
         currentPlayers: MAX_REAL_PLAYERS,
         maxPlayers: MAX_REAL_PLAYERS,
         villageCounts: getAllVillageCounts(),
-        error: `모든 빌리지의 최대 접속 인원(빌리지당 ${MAX_REAL_PLAYERS}명, NPC 제외)이 가득 찼습니다. 잠시 후 다시 시도해주세요.`,
+        error: `모든 빌리지의 최대 접속 인원(빌리지당 ${MAX_REAL_PLAYERS}명)이 가득 찼습니다. 잠시 후 다시 시도해주세요.`,
       });
       ws.close(4000, 'Room full');
       return;
@@ -1848,6 +1997,7 @@ async function startServer() {
       ridingVehId: null,
       style: null,
       profile: null,
+      isAdmin: false,
       dirty: true,
     };
     connectedPlayers.set(playerId, state);
@@ -1869,6 +2019,7 @@ async function startServer() {
         .map(serializePlayerFull),
       vehicles: Array.from(worldVehicles.values()).filter((v) => v.village === assignedVillage),
       clubTables: getClubTablesForVillage(assignedVillage),
+      benches: getBenchesForVillage(assignedVillage),
     });
 
     broadcastVillage(
@@ -1905,9 +2056,31 @@ async function startServer() {
       }
       const t = typeof msg.type === 'string' ? msg.type : '';
 
+      if (t === 'admin:auth') {
+        const token = typeof msg.token === 'string' ? msg.token.trim() : '';
+        if (!isValidAdminToken(token)) {
+          sendJson(ws, { type: 'admin:auth_err', error: '관리자 인증이 유효하지 않습니다.' });
+          return;
+        }
+        state.isAdmin = true;
+        state.name = ADMIN_NICKNAME;
+        if (state.profile) {
+          state.profile = { ...state.profile, name: ADMIN_NICKNAME, isAdmin: true };
+        }
+        sendJson(ws, { type: 'admin:auth_ok', isAdmin: true, nickname: ADMIN_NICKNAME });
+        sendFriendDuelLimit(state);
+        sendArmFriendDuelLimit(state);
+        broadcastVillage(state.village, { type: 'player:upsert', player: serializePlayerFull(state) }, playerId);
+        return;
+      }
+
       if (t === 'player:meta') {
         const rawNextName = safeStr(msg.name, 20, state.name);
-        const nextName = rawNextName && !hasServerBadWord(rawNextName) ? rawNextName : state.name;
+        const nameAllowed =
+          Boolean(rawNextName) &&
+          !hasServerBadWord(rawNextName) &&
+          !isServerReservedAdminNickname(rawNextName, state.isAdmin);
+        const nextName = state.isAdmin ? ADMIN_NICKNAME : nameAllowed ? rawNextName : state.name;
         const worldRaw = msg.world;
         const prevWorld = state.world;
         const nextWorld =
@@ -1922,6 +2095,9 @@ async function startServer() {
             : state.world;
         state.name = nextName || state.name;
         state.world = nextWorld;
+        if (prevWorld === 'plaza' && nextWorld !== 'plaza') {
+          standPlayerFromAllBenches(playerId, state.village);
+        }
         if ((prevWorld === 'club1' || prevWorld === 'club2') && nextWorld !== prevWorld) {
           standPlayerFromAllTables(playerId, state.village);
         }
@@ -1936,10 +2112,22 @@ async function startServer() {
         }
         if (msg.profile && typeof msg.profile === 'object') {
           const prof = msg.profile as Record<string, unknown>;
-          // Never broadcast phoneHash or huge photos over realtime socket
-          const profUid = safeStr(prof.uid, 12, '#00000');
+          const profUid = safeStr(prof.uid, 16, '#00000');
           const rawProfName = safeStr(prof.name, 20, state.name);
-          const profName = rawProfName && !hasServerBadWord(rawProfName) ? rawProfName : state.name;
+          const profNameAllowed =
+            Boolean(rawProfName) &&
+            !hasServerBadWord(rawProfName) &&
+            !isServerReservedAdminNickname(rawProfName, state.isAdmin);
+          const profName = state.isAdmin ? ADMIN_NICKNAME : profNameAllowed ? rawProfName : state.name;
+          const rawPhotos = Array.isArray(prof.photos) ? prof.photos : [];
+          const safePhotos: string[] = [];
+          const safePhotoRe = /^data:image\/(jpeg|png|webp);base64,[A-Za-z0-9+/=]+$/;
+          for (const item of rawPhotos) {
+            if (typeof item === 'string' && item.length <= 65000 && safePhotoRe.test(item)) {
+              safePhotos.push(item);
+              if (safePhotos.length >= 3) break;
+            }
+          }
           state.profile = {
             uid: profUid,
             name: profName,
@@ -1951,6 +2139,8 @@ async function startServer() {
             status: safeStr(prof.status, 36, ''),
             address: safeStr(prof.address, 36, ''),
             oneLiner: safeStr(prof.oneLiner, 60, ''),
+            photos: safePhotos,
+            isAdmin: state.isAdmin,
           };
           const memberNickKey = normalizeNickKey(profName);
           if (memberNickKey && !registeredNicknames.has(memberNickKey)) {
@@ -1997,6 +2187,7 @@ async function startServer() {
         removeFromSlapArena(playerId);
         removeFromArmArena(playerId);
         releaseClubTablesForPlayer(playerId, oldVillage);
+        standPlayerFromAllBenches(playerId, oldVillage);
 
         // Despawn or unmount any vehicles in the old village
         for (const [vid, v] of Array.from(worldVehicles.entries())) {
@@ -2046,6 +2237,7 @@ async function startServer() {
             .map(serializePlayerFull),
           vehicles: Array.from(worldVehicles.values()).filter((v) => v.village === targetVillage),
           clubTables: getClubTablesForVillage(targetVillage),
+          benches: getBenchesForVillage(targetVillage),
         });
 
         broadcastVillage(targetVillage, { type: 'player:upsert', player: serializePlayerFull(state) }, playerId);
@@ -2072,6 +2264,9 @@ async function startServer() {
         const w = msg.world;
         if (w === 'plaza' || w === 'club1' || w === 'club2' || w === 'shop' || w === 'garage' || w === 'slap' || w === 'arm') {
           if (state.world !== w) {
+            if (state.world === 'plaza') {
+              standPlayerFromAllBenches(playerId, state.village);
+            }
             if (state.world === 'club1' || state.world === 'club2') {
               standPlayerFromAllTables(playerId, state.village);
             }
@@ -2086,7 +2281,7 @@ async function startServer() {
         state.action = safeStr(msg.action, 20, 'idle');
         state.moving = Boolean(msg.moving);
         state.sitting = Boolean(msg.sitting);
-        state.ridingVehId = typeof msg.ridingVehId === 'string' ? msg.ridingVehId.slice(0, 48) : null;
+        state.ridingVehId = typeof msg.ridingVehId === 'string' ? msg.ridingVehId.slice(0, 64) : null;
         return;
       }
 
@@ -2129,7 +2324,7 @@ async function startServer() {
           return;
         }
         const senderLimit = getFriendDuelStatusByKey(getPlayerIdentityKey(state));
-        if (senderLimit.used >= MAX_FRIEND_DUELS_24H) {
+        if (!state.isAdmin && senderLimit.used >= MAX_FRIEND_DUELS_24H) {
           sendJson(ws, {
             type: 'slap:invite_error',
             error: `친구 대전은 24시간 기준 최대 ${MAX_FRIEND_DUELS_24H}회까지 가능합니다. (약 ${formatWaitDurationKorean(senderLimit.nextResetMs)} 후 가능)`,
@@ -2143,7 +2338,7 @@ async function startServer() {
           return;
         }
         const targetLimit = getFriendDuelStatusByKey(getPlayerIdentityKey(target));
-        if (targetLimit.used >= MAX_FRIEND_DUELS_24H) {
+        if (!target.isAdmin && targetLimit.used >= MAX_FRIEND_DUELS_24H) {
           sendJson(ws, {
             type: 'slap:invite_error',
             error: `${target.name}님이 24시간 친구 대전 횟수(${MAX_FRIEND_DUELS_24H}회)를 모두 사용했습니다.`,
@@ -2204,13 +2399,13 @@ async function startServer() {
           return;
         }
         const senderLimit = getFriendDuelStatusByKey(getPlayerIdentityKey(sender));
-        if (senderLimit.used >= MAX_FRIEND_DUELS_24H) {
+        if (!sender.isAdmin && senderLimit.used >= MAX_FRIEND_DUELS_24H) {
           sendJson(ws, { type: 'slap:invite_error', error: `${sender.name}님이 24시간 친구 대전 한도(${MAX_FRIEND_DUELS_24H}회)에 도달했습니다.` });
           sendJson(sender.ws, { type: 'slap:invite_error', error: `친구 대전은 24시간 최대 ${MAX_FRIEND_DUELS_24H}회까지 가능합니다.` });
           return;
         }
         const accepterLimit = getFriendDuelStatusByKey(getPlayerIdentityKey(state));
-        if (accepterLimit.used >= MAX_FRIEND_DUELS_24H) {
+        if (!state.isAdmin && accepterLimit.used >= MAX_FRIEND_DUELS_24H) {
           sendJson(ws, {
             type: 'slap:invite_error',
             error: `친구 대전은 24시간 기준 최대 ${MAX_FRIEND_DUELS_24H}회까지 가능합니다. (약 ${formatWaitDurationKorean(accepterLimit.nextResetMs)} 후 가능)`,
@@ -2351,7 +2546,7 @@ async function startServer() {
           return;
         }
         const senderLimit = getArmFriendDuelStatusByKey(getPlayerIdentityKey(state));
-        if (senderLimit.used >= MAX_FRIEND_DUELS_24H) {
+        if (!state.isAdmin && senderLimit.used >= MAX_FRIEND_DUELS_24H) {
           sendJson(ws, {
             type: 'arm:invite_error',
             error: `팔씨름 친구 대전은 24시간 최대 ${MAX_FRIEND_DUELS_24H}회까지 가능합니다. (약 ${formatWaitDurationKorean(senderLimit.nextResetMs)} 후 가능)`,
@@ -2365,7 +2560,7 @@ async function startServer() {
           return;
         }
         const targetLimit = getArmFriendDuelStatusByKey(getPlayerIdentityKey(target));
-        if (targetLimit.used >= MAX_FRIEND_DUELS_24H) {
+        if (!target.isAdmin && targetLimit.used >= MAX_FRIEND_DUELS_24H) {
           sendJson(ws, {
             type: 'arm:invite_error',
             error: `${target.name}님이 24시간 팔씨름 친구 대전 한도(${MAX_FRIEND_DUELS_24H}회)를 모두 사용했습니다.`,
@@ -2425,13 +2620,13 @@ async function startServer() {
           return;
         }
         const senderLimit = getArmFriendDuelStatusByKey(getPlayerIdentityKey(sender));
-        if (senderLimit.used >= MAX_FRIEND_DUELS_24H) {
+        if (!sender.isAdmin && senderLimit.used >= MAX_FRIEND_DUELS_24H) {
           sendJson(ws, { type: 'arm:invite_error', error: `${sender.name}님이 24시간 친구 대전 한도에 도달했습니다.` });
           sendJson(sender.ws, { type: 'arm:invite_error', error: `팔씨름 친구 대전은 24시간 최대 ${MAX_FRIEND_DUELS_24H}회까지 가능합니다.` });
           return;
         }
         const accepterLimit = getArmFriendDuelStatusByKey(getPlayerIdentityKey(state));
-        if (accepterLimit.used >= MAX_FRIEND_DUELS_24H) {
+        if (!state.isAdmin && accepterLimit.used >= MAX_FRIEND_DUELS_24H) {
           sendJson(ws, {
             type: 'arm:invite_error',
             error: `팔씨름 친구 대전은 24시간 최대 ${MAX_FRIEND_DUELS_24H}회까지 가능합니다. (약 ${formatWaitDurationKorean(accepterLimit.nextResetMs)} 후 가능)`,
@@ -2682,7 +2877,7 @@ async function startServer() {
       }
 
       if (t === 'vehicle:update') {
-        const vid = safeStr(msg.id, 48, '');
+        const vid = safeStr(msg.id, 64, '');
         const veh = worldVehicles.get(vid);
         if (!veh || veh.village !== state.village) return;
         const isOwner = veh.ownerId === playerId;
@@ -2696,11 +2891,18 @@ async function startServer() {
       }
 
       if (t === 'ride:request') {
-        const vid = safeStr(msg.vehicleId, 48, '');
+        const vid = safeStr(msg.vehicleId, 64, '');
         const veh = worldVehicles.get(vid);
         if (!veh || veh.ownerId === playerId || veh.village !== state.village) return;
         const owner = connectedPlayers.get(veh.ownerId);
         if (!owner || owner.village !== state.village) return;
+        const reqKey = `${vid}:${playerId}`;
+        pendingRideRequests.set(reqKey, {
+          vehicleId: vid,
+          requesterId: playerId,
+          ownerId: owner.id,
+          createdAt: Date.now(),
+        });
         sendJson(owner.ws, {
           type: 'ride:request',
           vehicleId: vid,
@@ -2711,10 +2913,14 @@ async function startServer() {
       }
 
       if (t === 'ride:accept') {
-        const vid = safeStr(msg.vehicleId, 48, '');
-        const reqId = safeStr(msg.requesterId, 48, '');
+        const vid = safeStr(msg.vehicleId, 64, '');
+        const reqId = safeStr(msg.requesterId, 64, '');
         const veh = worldVehicles.get(vid);
         if (!veh || veh.ownerId !== playerId) return;
+        const reqKey = `${vid}:${reqId}`;
+        const pending = pendingRideRequests.get(reqKey);
+        if (!pending || pending.ownerId !== playerId) return;
+        pendingRideRequests.delete(reqKey);
         const requester = connectedPlayers.get(reqId);
         if (!requester || requester.village !== veh.village) return;
         veh.passengerId = reqId;
@@ -2731,8 +2937,26 @@ async function startServer() {
         return;
       }
 
+      if (t === 'ride:decline') {
+        const vid = safeStr(msg.vehicleId, 64, '');
+        const reqId = safeStr(msg.requesterId, 64, '');
+        const veh = worldVehicles.get(vid);
+        if (!veh || veh.ownerId !== playerId) return;
+        const reqKey = `${vid}:${reqId}`;
+        pendingRideRequests.delete(reqKey);
+        const requester = connectedPlayers.get(reqId);
+        if (requester) {
+          sendJson(requester.ws, {
+            type: 'ride:declined',
+            vehicleId: vid,
+            ownerName: state.name,
+          });
+        }
+        return;
+      }
+
       if (t === 'ride:leave') {
-        const vid = safeStr(msg.vehicleId, 48, '');
+        const vid = safeStr(msg.vehicleId, 64, '');
         const veh = worldVehicles.get(vid);
         if (!veh) return;
         if (veh.passengerId === playerId || veh.ownerId === playerId) {
@@ -2948,6 +3172,218 @@ async function startServer() {
         return;
       }
 
+      // ---- PLAZA BENCH MAX-2-SEAT OCCUPANCY ----
+      if (t === 'bench:sit') {
+        const benchId = safeStr(msg.benchId, 24, '');
+        if (!/^bench_[1-6]$/.test(benchId)) return;
+        if (state.world !== 'plaza') return;
+        const key = plazaBenchKey(state.village, benchId);
+        let bench = plazaBenchesState.get(key);
+        if (bench) {
+          const already = bench.seats.find((s) => s.playerId === playerId);
+          if (already) {
+            sendJson(ws, { type: 'bench:seated', benchId, seatIdx: already.seatIdx });
+            return;
+          }
+          if (bench.seats.length >= MAX_BENCH_SEATS) {
+            sendJson(ws, { type: 'bench:error', error: '이 벤치는 최대 2명까지 앉을 수 있어 만석입니다.' });
+            return;
+          }
+        }
+        // Stand from any other bench first
+        standPlayerFromAllBenches(playerId, state.village);
+        bench = plazaBenchesState.get(key);
+        if (!bench) {
+          bench = { village: state.village, benchId, seats: [] };
+          plazaBenchesState.set(key, bench);
+        }
+        if (bench.seats.length >= MAX_BENCH_SEATS) {
+          sendJson(ws, { type: 'bench:error', error: '이 벤치는 최대 2명까지 앉을 수 있어 만석입니다.' });
+          return;
+        }
+        const used = new Set(bench.seats.map((s) => s.seatIdx));
+        let seatIdx = 0;
+        for (let i = 0; i < MAX_BENCH_SEATS; i++) {
+          if (!used.has(i)) {
+            seatIdx = i;
+            break;
+          }
+        }
+        bench.seats.push({ playerId, name: state.name, seatIdx });
+        state.sitting = true;
+        sendJson(ws, { type: 'bench:seated', benchId, seatIdx });
+        broadcastPlazaBenches(state.village);
+        return;
+      }
+
+      if (t === 'bench:stand') {
+        standPlayerFromAllBenches(playerId, state.village);
+        state.sitting = false;
+        return;
+      }
+
+      // ---- REAL-TIME 1:1 DIRECT MESSAGE (EXPLICIT APPROVAL + FRIEND INSTANT CHAT) ----
+      if (t === 'dm:request') {
+        const targetUid = safeStr(msg.targetUid, 16, '');
+        const myUid = typeof state.profile?.uid === 'string' ? state.profile.uid.trim() : '';
+        if (!myUid) {
+          sendJson(ws, { type: 'dm:error', error: '회원 로그인 후 1:1 대화를 신청할 수 있습니다.' });
+          return;
+        }
+        if (!targetUid || targetUid.toLowerCase() === myUid.toLowerCase()) {
+          sendJson(ws, { type: 'dm:error', error: '올바른 대화 상대를 선택해주세요.' });
+          return;
+        }
+        const targets = findConnectedPlayersByUid(targetUid).filter((p) => p.id !== playerId);
+        if (targets.length === 0) {
+          sendJson(ws, { type: 'dm:error', error: '상대방이 현재 접속 중이 아닙니다.' });
+          return;
+        }
+        const pairKey = dmPairKey(myUid, targetUid);
+        if (approvedDmPairs.has(pairKey)) {
+          const targetProf = targets[0].profile || { uid: targetUid, name: targets[0].name };
+          sendJson(ws, { type: 'dm:accepted', partnerProfile: targetProf, alreadyApproved: true });
+          return;
+        }
+        const reqId = `dmr_${crypto.randomBytes(5).toString('hex')}`;
+        const fromProfile: Record<string, unknown> = state.profile || {
+          uid: myUid,
+          name: state.name,
+          age: 25,
+          gender: '남성',
+          mbti: 'ENFP',
+          ideal: '',
+          interest: '',
+          status: '접속 중',
+          isAdmin: state.isAdmin,
+        };
+        const reqRec: PendingDmRequest = {
+          reqId,
+          fromPlayerId: playerId,
+          fromUid: myUid,
+          fromName: state.name,
+          fromProfile,
+          targetUid,
+          createdAt: Date.now(),
+        };
+        pendingDmRequests.set(reqId, reqRec);
+        sendJson(ws, { type: 'dm:request_sent', reqId, targetUid, targetName: targets[0].name });
+        for (const tp of targets) {
+          sendJson(tp.ws, {
+            type: 'dm:request',
+            reqId,
+            fromId: playerId,
+            fromUid: myUid,
+            fromName: state.name,
+            fromProfile,
+          });
+        }
+        setTimeout(() => {
+          const cur = pendingDmRequests.get(reqId);
+          if (cur) {
+            pendingDmRequests.delete(reqId);
+            const sender = connectedPlayers.get(cur.fromPlayerId);
+            if (sender) {
+              sendJson(sender.ws, { type: 'dm:declined', reqId, targetName: targets[0]?.name || targetUid, expired: true });
+            }
+          }
+        }, 60000);
+        return;
+      }
+
+      if (t === 'dm:accept') {
+        const reqId = safeStr(msg.reqId, 48, '');
+        const reqRec = pendingDmRequests.get(reqId);
+        const myUid = typeof state.profile?.uid === 'string' ? state.profile.uid.trim() : '';
+        if (!reqRec || !myUid || reqRec.targetUid.toLowerCase() !== myUid.toLowerCase()) {
+          sendJson(ws, { type: 'dm:error', error: '이미 만료되었거나 처리된 대화 요청입니다.' });
+          return;
+        }
+        pendingDmRequests.delete(reqId);
+        approvedDmPairs.add(dmPairKey(reqRec.fromUid, myUid));
+        const myProfile: Record<string, unknown> = state.profile || {
+          uid: myUid,
+          name: state.name,
+          age: 25,
+          gender: '남성',
+          mbti: 'ENFP',
+          ideal: '',
+          interest: '',
+          status: '접속 중',
+          isAdmin: state.isAdmin,
+        };
+        sendJson(ws, { type: 'dm:accepted', reqId, partnerProfile: reqRec.fromProfile, byAcceptor: true });
+        const senders = findConnectedPlayersByUid(reqRec.fromUid);
+        for (const sp of senders) {
+          sendJson(sp.ws, { type: 'dm:accepted', reqId, partnerProfile: myProfile, byAcceptor: false });
+        }
+        return;
+      }
+
+      if (t === 'dm:decline') {
+        const reqId = safeStr(msg.reqId, 48, '');
+        const reqRec = pendingDmRequests.get(reqId);
+        const myUid = typeof state.profile?.uid === 'string' ? state.profile.uid.trim() : '';
+        if (!reqRec || !myUid || reqRec.targetUid.toLowerCase() !== myUid.toLowerCase()) return;
+        pendingDmRequests.delete(reqId);
+        const senders = findConnectedPlayersByUid(reqRec.fromUid);
+        for (const sp of senders) {
+          sendJson(sp.ws, { type: 'dm:declined', reqId, targetName: state.name });
+        }
+        return;
+      }
+
+      if (t === 'dm:send') {
+        const targetUid = safeStr(msg.targetUid, 16, '');
+        const text = safeStr(msg.text, 200, '');
+        const isFriend = Boolean(msg.isFriend);
+        const myUid = typeof state.profile?.uid === 'string' ? state.profile.uid.trim() : '';
+        if (!myUid) {
+          sendJson(ws, { type: 'dm:error', error: '회원 로그인 후 1:1 대화를 보낼 수 있습니다.' });
+          return;
+        }
+        if (!targetUid || !text) return;
+        if (hasServerBadWord(text)) {
+          sendJson(ws, { type: 'dm:error', error: '부적절한 표현은 전송할 수 없습니다.' });
+          return;
+        }
+        const pairKey = dmPairKey(myUid, targetUid);
+        if (!isFriend && !state.isAdmin && !approvedDmPairs.has(pairKey)) {
+          sendJson(ws, { type: 'dm:error', error: '상대방의 1:1 대화 수락이 필요합니다. (친구는 수락 없이 바로 대화 가능)' });
+          return;
+        }
+        const targets = findConnectedPlayersByUid(targetUid).filter((p) => p.id !== playerId);
+        if (targets.length === 0) {
+          sendJson(ws, { type: 'dm:offline', targetUid });
+          return;
+        }
+        const fromProfile: Record<string, unknown> = state.profile || {
+          uid: myUid,
+          name: state.name,
+          age: 25,
+          gender: '남성',
+          mbti: 'ENFP',
+          ideal: '',
+          interest: '',
+          status: '접속 중',
+          isAdmin: state.isAdmin,
+        };
+        const at = Date.now();
+        for (const tp of targets) {
+          sendJson(tp.ws, {
+            type: 'dm:msg',
+            fromId: playerId,
+            fromUid: myUid,
+            fromName: state.name,
+            fromProfile,
+            text,
+            at,
+            isFriend,
+          });
+        }
+        return;
+      }
+
       if (t === 'chat:send') {
         const text = safeStr(msg.text, 90, '');
         if (!text) return;
@@ -2970,6 +3406,13 @@ async function startServer() {
       removeFromSlapArena(playerId);
       removeFromArmArena(playerId);
       releaseClubTablesForPlayer(playerId, leavingVillage);
+      standPlayerFromAllBenches(playerId, leavingVillage);
+      for (const [rk, rr] of Array.from(pendingRideRequests.entries())) {
+        if (rr.requesterId === playerId || rr.ownerId === playerId) pendingRideRequests.delete(rk);
+      }
+      for (const [dk, dr] of Array.from(pendingDmRequests.entries())) {
+        if (dr.fromPlayerId === playerId) pendingDmRequests.delete(dk);
+      }
       connectedPlayers.delete(playerId);
       for (const [vid, v] of worldVehicles) {
         if (v.ownerId === playerId) {
